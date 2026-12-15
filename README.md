@@ -1,4 +1,4 @@
-# Driftime
+﻿# Driftime
 
 [![build](https://github.com/ZaidMansuri07/Driftime/actions/workflows/build.yml/badge.svg)](https://github.com/ZaidMansuri07/Driftime/actions/workflows/build.yml) [![release](https://img.shields.io/github/v/release/ZaidMansuri07/Driftime)](https://github.com/ZaidMansuri07/Driftime/releases/latest) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -20,7 +20,7 @@ A hand-drawn, marker-style analog clock **screensaver** for Windows. Twelve chun
 
 Requirements: Windows 10/11, nothing else. No admin rights needed.
 
-**Scoop** (once the release asset hash is filled in, see `bucket/driftime.json`):
+**Scoop** :
 
 ```powershell
 scoop install https://raw.githubusercontent.com/ZaidMansuri07/Driftime/main/bucket/driftime.json

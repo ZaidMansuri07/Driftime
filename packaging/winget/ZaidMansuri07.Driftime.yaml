@@ -19,4 +19,4 @@ Commands:
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/ZaidMansuri07/Driftime/releases/download/v1.1.0/Driftime.exe
-  InstallerSha256: REPLACE_WITH_SHA256_OF_RELEASE_ASSET
+  InstallerSha256: 3f2bf68798f6cfa5238bc293c5b46f031494c6b488e82dcd143d59744e314d20
