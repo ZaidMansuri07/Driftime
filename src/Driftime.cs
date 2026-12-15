@@ -1,60 +1,124 @@
-// Driftime: marker-style clock. One exe:
-//   Driftime.exe      -> settings window (live preview, presets)
-//   Driftime.exe /s   -> screensaver (live: seconds + floating numbers)
-//   Driftime.exe /w   -> redraw wallpaper once with the current time, then exit
-//   Driftime.exe /c   -> settings (screensaver "Settings" button)
-//   Driftime.exe /t out.png  -> self-test: contact sheet of every preset/needle/size
-//   Driftime.exe /ui out.png -> self-test: drives the settings UI and reports
+// Driftime: a hand-drawn, marker-style analog clock screensaver for Windows.
+//
+//   Driftime.exe              settings window (live preview, presets)
+//   Driftime.exe /s           run the screensaver (what Windows launches when you're idle)
+//   Driftime.exe /c           settings (the screensaver "Settings" button)
+//   Driftime.exe /install [m] install for this user (screensaver after m minutes idle, Start menu shortcut)
+//   Driftime.exe /uninstall   remove it again
+//   Driftime.exe /t out.png   self-test: contact sheet of presets, needles, sizes, colour modes
+//   Driftime.exe /ui out.png  self-test: drives the settings window like a user
+//   Driftime.exe /st out.txt  self-test: runs the screensaver briefly, checks fade in/out
+//
+// Written for the C# 5 compiler that ships with Windows (no NuGet, no SDK).
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Media;
+using System.Reflection;
 using System.Text;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
-// ---------------------------------------------------------------- config
+static class App { public const string Version = "1.1.0"; }
+
+// ---------------------------------------------------------------- registry helpers
+static class Sys
+{
+    const string Desk = @"Control Panel\Desktop";
+    public static int GetIdleMinutes()
+    {
+        try
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(Desk))
+            {
+                string v = k == null ? null : k.GetValue("ScreenSaveTimeOut") as string; int s;
+                if (v != null && int.TryParse(v, out s) && s > 0) return Math.Max(1, s / 60);
+            }
+        }
+        catch { }
+        return 5;
+    }
+    public static void SetIdleMinutes(int m)
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(Desk, true))
+        {
+            k.SetValue("ScreenSaveTimeOut", (Math.Max(1, m) * 60).ToString(), RegistryValueKind.String);
+            k.SetValue("ScreenSaveActive", "1", RegistryValueKind.String);
+        }
+    }
+    public static Color Accent()
+    {
+        try
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+            {
+                object o = k == null ? null : k.GetValue("AccentColor");
+                if (o is int) { int v = (int)o; return Color.FromArgb(v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF); }
+            }
+        }
+        catch { }
+        return Color.FromArgb(0, 120, 215);
+    }
+}
+
+// ---------------------------------------------------------------- config + presets
 class Config
 {
-    // config lives next to the exe so every launch (task, screensaver, settings) sees the same file
+    // settings live next to the exe, so the screensaver and the settings window always agree
     public static readonly string Dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
     public static readonly string File_ = Path.Combine(Dir, "config.ini");
     public Dictionary<string, string> V = new Dictionary<string, string>();
+
+    // not part of a "look": presets never overwrite these
+    public static readonly string[] SystemKeys = { "Preset", "SoundOn", "SoundVol", "Fade", "IdleMin" };
     static readonly string[][] Defaults = {
         new[]{"Font","Ink Free"}, new[]{"Bold","1"}, new[]{"NumSize","100"}, new[]{"NumColor","E9EEEE"}, new[]{"NumGlow","1"},
-        new[]{"BgColor","071416"}, new[]{"LightColor","224648"}, new[]{"LightSize","110"}, new[]{"LightOn","1"},
+        new[]{"BgColor","071416"}, new[]{"LightColor","224648"}, new[]{"LightSize","110"}, new[]{"LightOn","1"}, new[]{"LightMode","Fixed"},
         new[]{"FloatSpeed","100"}, new[]{"FloatAmount","100"},
         new[]{"ClockSize","112"}, new[]{"ClockW","125"}, new[]{"ClockH","100"},
         new[]{"HStyle","Bar"},   new[]{"HLen","58"}, new[]{"HWid","36"}, new[]{"HColor","E9EEEE"},
         new[]{"MStyle","Taper"}, new[]{"MLen","80"}, new[]{"MWid","14"}, new[]{"MColor","E9EEEE"},
         new[]{"SOn","1"}, new[]{"SStyle","Line"}, new[]{"SLen","92"}, new[]{"SWid","4"}, new[]{"SColor","E9EEEE"},
-        new[]{"Hub","Blob"}, new[]{"Preset","Default"}, new[]{"OrigWall",""}
+        new[]{"Hub","Blob"},
+        new[]{"ShowDate","Off"}, new[]{"DateSize","100"}, new[]{"DateColor","E9EEEE"},
+        new[]{"SoundOn","0"}, new[]{"SoundVol","30"}, new[]{"Fade","1"}, new[]{"IdleMin","5"}, new[]{"Preset","Default"}
     };
     public static readonly string[] PresetNames = { "Default", "Midnight", "Warm Stage", "Neon", "Chalkboard", "Paper", "Still", "Pure Black" };
     public Config() { foreach (var d in Defaults) V[d[0]] = d[1]; }
 
-    public static Config FromPreset(string name, string keepWall)
+    public static bool IsBuiltin(string n) { return Array.IndexOf(PresetNames, n) >= 0; }
+
+    public static Config FromPreset(string name, Config keep)
     {
-        var c = new Config(); c.Set("OrigWall", keepWall); c.Set("Preset", name);
+        var c = new Config();
+        if (keep != null) foreach (var k in SystemKeys) if (keep.V.ContainsKey(k)) c.V[k] = keep.V[k];
+        c.Set("Preset", name);
         Action<string[]> o = kv => { for (int i = 0; i + 1 < kv.Length; i += 2) c.Set(kv[i], kv[i + 1]); };
         switch (name)
         {
-            case "Midnight": o(new[]{"BgColor","05070F","LightColor","1B2F5A","NumColor","CFE0FF","HColor","CFE0FF","MColor","CFE0FF","SColor","6EA8FF","HStyle","Spear","MStyle","Spear","HWid","30","MWid","24","Font","Segoe Print","Bold","0"}); break;
-            case "Warm Stage": o(new[]{"BgColor","120A05","LightColor","6A3E14","NumColor","FFE2B8","HColor","FFE2B8","MColor","FFE2B8","SColor","FF9A4D","HStyle","Arrow","MStyle","Arrow","HWid","26","MWid","20"}); break;
-            case "Neon": o(new[]{"BgColor","06020C","LightColor","3A0F5A","NumColor","5FF6FF","HColor","FF4FD8","MColor","FF4FD8","SColor","5FF6FF","HStyle","Bar","MStyle","Line","MWid","9","SStyle","Line","FloatSpeed","180","FloatAmount","130"}); break;
-            case "Chalkboard": o(new[]{"BgColor","0D1F17","LightColor","23553B","NumColor","F3F3E8","HColor","F3F3E8","MColor","F3F3E8","SColor","F3F3E8","Font","Segoe Print","Bold","0","HStyle","Taper","FloatSpeed","40","FloatAmount","60"}); break;
-            case "Paper": o(new[]{"BgColor","EFE9DC","LightOn","0","NumColor","1A1A1A","NumGlow","0","HColor","1A1A1A","MColor","1A1A1A","SColor","C0392B","Font","Georgia","Bold","0","HStyle","Taper","MStyle","Taper","Hub","Dot","FloatSpeed","0","FloatAmount","0"}); break;
+            case "Midnight": o(new[]{"BgColor","05070F","LightColor","1B2F5A","NumColor","CFE0FF","HColor","CFE0FF","MColor","CFE0FF","SColor","6EA8FF","DateColor","CFE0FF","HStyle","Spear","MStyle","Spear","HWid","30","MWid","24","Font","Segoe Print","Bold","0"}); break;
+            case "Warm Stage": o(new[]{"BgColor","120A05","LightColor","6A3E14","NumColor","FFE2B8","HColor","FFE2B8","MColor","FFE2B8","SColor","FF9A4D","DateColor","FFE2B8","HStyle","Arrow","MStyle","Arrow","HWid","26","MWid","20"}); break;
+            case "Neon": o(new[]{"BgColor","06020C","LightColor","3A0F5A","NumColor","5FF6FF","HColor","FF4FD8","MColor","FF4FD8","SColor","5FF6FF","DateColor","5FF6FF","HStyle","Bar","MStyle","Line","MWid","9","SStyle","Line","FloatSpeed","180","FloatAmount","130"}); break;
+            case "Chalkboard": o(new[]{"BgColor","0D1F17","LightColor","23553B","NumColor","F3F3E8","HColor","F3F3E8","MColor","F3F3E8","SColor","F3F3E8","DateColor","F3F3E8","Font","Segoe Print","Bold","0","HStyle","Taper","FloatSpeed","40","FloatAmount","60"}); break;
+            case "Paper": o(new[]{"BgColor","EFE9DC","LightOn","0","NumColor","1A1A1A","NumGlow","0","HColor","1A1A1A","MColor","1A1A1A","SColor","C0392B","DateColor","1A1A1A","Font","Georgia","Bold","0","HStyle","Taper","MStyle","Taper","Hub","Dot","FloatSpeed","0","FloatAmount","0"}); break;
             case "Still": o(new[]{"FloatSpeed","0","FloatAmount","0"}); break;
             case "Pure Black": o(new[]{"BgColor","000000","LightOn","0"}); break;
+            default:
+                var d = UserPresets.Get(name);
+                if (d != null) foreach (var kv in d) if (Array.IndexOf(SystemKeys, kv.Key) < 0 && c.V.ContainsKey(kv.Key)) c.V[kv.Key] = kv.Value;
+                break;
         }
         return c;
     }
     public static Config Load()
     {
         var c = new Config();
-        try { foreach (var line in File.ReadAllLines(File_)) { int i = line.IndexOf('='); if (i > 0 && c.V.ContainsKey(line.Substring(0, i).Trim())) c.V[line.Substring(0, i).Trim()] = line.Substring(i + 1).Trim(); } } catch { }
+        try { foreach (var line in File.ReadAllLines(File_)) { int i = line.IndexOf('='); if (i > 0) { string k = line.Substring(0, i).Trim(); if (c.V.ContainsKey(k)) c.V[k] = line.Substring(i + 1).Trim(); } } } catch { }
+        c.V["IdleMin"] = Sys.GetIdleMinutes().ToString();      // Windows is the source of truth for the idle time
         return c;
     }
     public void Save() { var sb = new StringBuilder(); foreach (var kv in V) sb.AppendLine(kv.Key + "=" + kv.Value); File.WriteAllText(File_, sb.ToString()); }
@@ -67,6 +131,99 @@ class Config
     public void SetC(string k, Color c) { V[k] = c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2"); }
 }
 
+// user-saved presets: presets.ini next to the exe, [name] sections of key=value
+static class UserPresets
+{
+    static string PathF { get { return Path.Combine(Config.Dir, "presets.ini"); } }
+    static List<KeyValuePair<string, Dictionary<string, string>>> Read()
+    {
+        var l = new List<KeyValuePair<string, Dictionary<string, string>>>();
+        try
+        {
+            Dictionary<string, string> cur = null;
+            foreach (var raw in File.ReadAllLines(PathF))
+            {
+                string line = raw.Trim();
+                if (line.StartsWith("[") && line.EndsWith("]")) { cur = new Dictionary<string, string>(); l.Add(new KeyValuePair<string, Dictionary<string, string>>(line.Substring(1, line.Length - 2), cur)); }
+                else { int i = line.IndexOf('='); if (cur != null && i > 0) cur[line.Substring(0, i).Trim()] = line.Substring(i + 1).Trim(); }
+            }
+        }
+        catch { }
+        return l;
+    }
+    static void Write(List<KeyValuePair<string, Dictionary<string, string>>> l)
+    {
+        var sb = new StringBuilder();
+        foreach (var p in l) { sb.AppendLine("[" + p.Key + "]"); foreach (var kv in p.Value) sb.AppendLine(kv.Key + "=" + kv.Value); sb.AppendLine(); }
+        File.WriteAllText(PathF, sb.ToString());
+    }
+    public static List<string> Names() { var n = new List<string>(); foreach (var p in Read()) n.Add(p.Key); return n; }
+    public static Dictionary<string, string> Get(string name) { foreach (var p in Read()) if (p.Key == name) return p.Value; return null; }
+    public static string Clean(string name)
+    {
+        var sb = new StringBuilder();
+        foreach (char ch in (name ?? "").Trim()) if ("[]=\r\n".IndexOf(ch) < 0) sb.Append(ch);
+        string s = sb.ToString().Trim(); return s.Length > 30 ? s.Substring(0, 30).Trim() : s;
+    }
+    public static void Save(string name, Config c)
+    {
+        var l = Read(); l.RemoveAll(p => p.Key == name);
+        var d = new Dictionary<string, string>();
+        foreach (var kv in c.V) if (Array.IndexOf(Config.SystemKeys, kv.Key) < 0) d[kv.Key] = kv.Value;
+        l.Add(new KeyValuePair<string, Dictionary<string, string>>(name, d)); Write(l);
+    }
+    public static void Delete(string name) { var l = Read(); l.RemoveAll(p => p.Key == name); Write(l); }
+}
+
+// ---------------------------------------------------------------- colour modes for the background light
+static class Looks
+{
+    static readonly double[] H = { 0, 5, 7, 10, 14, 17.5, 19, 21, 24 };
+    static readonly Color[] K = {
+        Color.FromArgb(0x1B,0x2F,0x5A), Color.FromArgb(0x1B,0x2F,0x5A), Color.FromArgb(0x6A,0x3E,0x14), Color.FromArgb(0x22,0x46,0x48),
+        Color.FromArgb(0x1F,0x4A,0x5A), Color.FromArgb(0x6A,0x3E,0x14), Color.FromArgb(0x6A,0x2A,0x18), Color.FromArgb(0x3A,0x1F,0x5A), Color.FromArgb(0x1B,0x2F,0x5A) };
+    public static readonly string[] Modes = { "Fixed", "Windows accent", "Time of day" };
+
+    public static Color Lerp(Color a, Color b, double t)
+    {
+        t = Math.Max(0, Math.Min(1, t));
+        return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+    }
+    public static Color Light(Config c, DateTime now)
+    {
+        switch (c.S("LightMode"))
+        {
+            case "Windows accent": return Lerp(c.C("BgColor"), Sys.Accent(), 0.38);
+            case "Time of day":
+                double h = now.Hour + now.Minute / 60.0;
+                for (int i = 0; i < H.Length - 1; i++) if (h <= H[i + 1]) return Lerp(K[i], K[i + 1], (h - H[i]) / (H[i + 1] - H[i]));
+                return K[K.Length - 1];
+        }
+        return c.C("LightColor");
+    }
+}
+
+// ---------------------------------------------------------------- soft tick sound
+static class Tick
+{
+    public static byte[] Wav(int vol)
+    {
+        int sr = 22050, n = sr * 25 / 1000, dataLen = n * 2;
+        var ms = new MemoryStream(); var bw = new BinaryWriter(ms);
+        bw.Write(Encoding.ASCII.GetBytes("RIFF")); bw.Write(36 + dataLen); bw.Write(Encoding.ASCII.GetBytes("WAVE"));
+        bw.Write(Encoding.ASCII.GetBytes("fmt ")); bw.Write(16); bw.Write((short)1); bw.Write((short)1); bw.Write(sr); bw.Write(sr * 2); bw.Write((short)2); bw.Write((short)16);
+        bw.Write(Encoding.ASCII.GetBytes("data")); bw.Write(dataLen);
+        var rnd = new Random(3); double amp = Math.Max(0, Math.Min(100, vol)) / 100.0 * 0.30 * 32767;
+        for (int i = 0; i < n; i++)
+        {
+            double t = i / (double)sr, env = Math.Exp(-t * 180);
+            double s = (Math.Sin(2 * Math.PI * 1500 * t) * 0.7 + (rnd.NextDouble() * 2 - 1) * 0.3) * env;
+            bw.Write((short)(s * amp));
+        }
+        bw.Flush(); return ms.ToArray();
+    }
+}
+
 // ---------------------------------------------------------------- renderer
 class Renderer
 {
@@ -77,14 +234,17 @@ class Renderer
     GraphicsPath[] paths = new GraphicsPath[12];
     string cacheKey = "";
 
+    static string FamName(Config c)
+    {
+        foreach (var f in FontFamily.Families) if (f.Name == c.S("Font")) return f.Name;
+        return "Segoe Print";
+    }
     void EnsurePaths(Config c, float U)
     {
         string key = c.S("Font") + c.S("Bold") + c.S("NumSize") + (int)U;
         if (key == cacheKey) return;
         cacheKey = key;
-        string fam = "Segoe Print";
-        foreach (var f in FontFamily.Families) if (f.Name == c.S("Font")) { fam = f.Name; break; }
-        using (var ff = new FontFamily(fam))
+        using (var ff = new FontFamily(FamName(c)))
         using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             for (int i = 0; i < 12; i++)
             {
@@ -97,22 +257,45 @@ class Renderer
             }
     }
 
+    void DrawDate(Graphics g, int w, int h, float U, Config c, DateTime now)
+    {
+        string pos = c.S("ShowDate"); if (pos == "Off") return;
+        float sz = U * .075f * (float)(c.D("DateSize") / 100.0), mx = U * .06f, top = h * .05f, bottom = h * .06f;
+        using (var ff = new FontFamily(FamName(c)))
+        using (var gp = new GraphicsPath())
+        using (var sf = new StringFormat { Alignment = pos.EndsWith("left") ? StringAlignment.Near : StringAlignment.Far, LineAlignment = pos.StartsWith("Top") ? StringAlignment.Near : StringAlignment.Far })
+        {
+            int style = c.B("Bold") && ff.IsStyleAvailable(FontStyle.Bold) ? (int)FontStyle.Bold : 0;
+            gp.AddString(now.ToString("ddd d", CultureInfo.InvariantCulture), ff, style, sz, new RectangleF(mx, top, w - 2 * mx, h - top - bottom), sf);
+            Color col = c.C("DateColor");
+            using (var br = new SolidBrush(col))
+            using (var pen = new Pen(col, sz * .06f) { LineJoin = LineJoin.Round })
+            using (var glow = new Pen(Color.FromArgb(40, col), sz * .14f) { LineJoin = LineJoin.Round })
+            {
+                if (c.B("NumGlow")) g.DrawPath(glow, gp);
+                g.DrawPath(pen, gp); g.FillPath(br, gp);
+            }
+        }
+    }
+
     public void Draw(Graphics g, int w, int h, Config c, double t, DateTime now, bool showSeconds)
     {
+        var st0 = g.Save();
         g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.Bilinear;
         float U = Math.Min(h, w * .72f), cx = w / 2f, cy = h * .47f;
         float R = U * .36f * (float)(c.D("ClockSize") / 100.0);
-        g.Clear(c.C("BgColor"));
+        using (var bgb = new SolidBrush(c.C("BgColor"))) g.FillRectangle(bgb, 0, 0, w, h);
         if (c.B("LightOn"))
         {
             float rr = R * 2.1f * (float)(c.D("LightSize") / 100.0);
             using (var path = new GraphicsPath())
             {
                 path.AddEllipse(cx - rr, cy - rr, rr * 2, rr * 2);
-                using (var pg = new PathGradientBrush(path) { CenterPoint = new PointF(cx, cy), CenterColor = c.C("LightColor"), SurroundColors = new[] { c.C("BgColor") } })
+                using (var pg = new PathGradientBrush(path) { CenterPoint = new PointF(cx, cy), CenterColor = Looks.Light(c, now), SurroundColors = new[] { c.C("BgColor") } })
                     g.FillPath(pg, path);
             }
         }
+        DrawDate(g, w, h, U, c, now);
         EnsurePaths(c, U);
         g.TranslateTransform(cx, cy);
         g.ScaleTransform((float)(c.D("ClockW") / 100.0), (float)(c.D("ClockH") / 100.0));
@@ -144,7 +327,7 @@ class Renderer
             float hr_ = hub == "Blob" ? U * .034f : U * .012f;
             using (var b = new SolidBrush(c.C("HColor"))) g.FillEllipse(b, -hr_, -hr_, hr_ * 2, hr_ * 2);
         }
-        g.ResetTransform();
+        g.Restore(st0);
     }
 
     static void Needle(Graphics g, string style, double deg, double len, double wid, Color col, bool tail)
@@ -171,48 +354,118 @@ class Renderer
     }
 }
 
-// ---------------------------------------------------------------- native / wallpaper
-static class Native
-{
-    [DllImport("user32")] public static extern bool SetProcessDPIAware();
-    [DllImport("user32", CharSet = CharSet.Auto)] static extern int SystemParametersInfo(int a, int b, StringBuilder s, int f);
-    [DllImport("user32", CharSet = CharSet.Auto)] static extern int SystemParametersInfo(int a, int b, string s, int f);
-    public static void SetWallpaper(string path) { SystemParametersInfo(0x14, 0, path, 3); }
-    public static string GetWallpaper() { var sb = new StringBuilder(520); SystemParametersInfo(0x73, 520, sb, 0); return sb.ToString(); }
-
-    public static string ApplyWallpaper(Config c)
-    {
-        string cur = GetWallpaper();
-        string fn = Path.GetFileName(cur); bool ours = fn == "wallA.png" || fn == "wallB.png";
-        if (!ours && cur != "" && c.S("OrigWall") == "") { c.Set("OrigWall", cur); c.Save(); }   // remember the user's own wallpaper once
-        var b = Screen.PrimaryScreen.Bounds;
-        string file = Path.Combine(Config.Dir, DateTime.Now.Minute % 2 == 0 ? "wallA.png" : "wallB.png");   // alternate names so Windows always refreshes
-        using (var bmp = new Bitmap(b.Width, b.Height))
-        {
-            using (var g = Graphics.FromImage(bmp)) new Renderer().Draw(g, b.Width, b.Height, c, 0, DateTime.Now, false);
-            bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
-        }
-        SetWallpaper(file);
-        return file;
-    }
-}
-
-// ---------------------------------------------------------------- screensaver
+// ---------------------------------------------------------------- screensaver (one form per monitor, fade in/out, optional tick)
 class Saver : Form
 {
-    Config c = Config.Load(); Renderer r = new Renderer(); Timer t = new Timer { Interval = 40 };
-    DateTime start = DateTime.Now; Point? first;
-    public Saver()
+    public static bool Quitting, IgnoreInput; static DateTime quitAt; static int lastSec = -1;
+    Config c; Renderer r = new Renderer(); Timer t = new Timer { Interval = 40 };
+    DateTime start; Point? first; bool primary; SoundPlayer snd; bool done;
+
+    public static void RequestQuit() { if (!Quitting) { Quitting = true; quitAt = DateTime.Now; } }
+
+    public Saver(Screen s, bool primary, Config cfg, DateTime start)
     {
-        FormBorderStyle = FormBorderStyle.None; Bounds = Screen.PrimaryScreen.Bounds; TopMost = true; DoubleBuffered = true; BackColor = Color.Black;
-        ShowInTaskbar = false; Cursor.Hide();
-        t.Tick += (s, e) => Invalidate(); t.Start();
-        KeyDown += (s, e) => Close(); MouseDown += (s, e) => Close();
-        MouseMove += (s, e) => { var p = Cursor.Position; if (first == null) first = p; else if (Math.Abs(p.X - first.Value.X) + Math.Abs(p.Y - first.Value.Y) > 12) Close(); };
-        FormClosed += (s, e) => Cursor.Show();
+        this.c = cfg; this.primary = primary; this.start = start;
+        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; Bounds = s.Bounds; TopMost = true;
+        DoubleBuffered = true; BackColor = Color.Black; ShowInTaskbar = false;
+        if (c.B("Fade")) Opacity = 0;
+        if (primary && c.B("SoundOn")) { try { snd = new SoundPlayer(new MemoryStream(Tick.Wav((int)c.D("SoundVol")))); snd.Load(); } catch { snd = null; } }
+        Cursor.Hide();
+        t.Tick += (o, e) => OnTick(); t.Start();
+        KeyDown += (o, e) => { if (!IgnoreInput) RequestQuit(); }; MouseDown += (o, e) => { if (!IgnoreInput) RequestQuit(); };
+        MouseMove += (o, e) => { if (IgnoreInput) return; var p = Cursor.Position; if (first == null) first = p; else if (Math.Abs(p.X - first.Value.X) + Math.Abs(p.Y - first.Value.Y) > 12) RequestQuit(); };
+        FormClosed += (o, e) => { t.Stop(); Cursor.Show(); };
+    }
+    void OnTick()
+    {
+        if (done) return;
+        if (c.B("Fade"))
+        {
+            double o = Math.Min(1.0, (DateTime.Now - start).TotalMilliseconds / 900.0);
+            if (Quitting) o = Math.Min(o, 1.0 - (DateTime.Now - quitAt).TotalMilliseconds / 450.0);
+            if (o <= 0 && Quitting) { done = true; Close(); return; }
+            Opacity = Math.Max(0.0, Math.Min(1.0, o));
+        }
+        else if (Quitting) { done = true; Close(); return; }
+        if (snd != null && !Quitting) { int sec = DateTime.Now.Second; if (sec != lastSec) { lastSec = sec; try { snd.Play(); } catch { } } }
+        Invalidate();
     }
     protected override void OnPaintBackground(PaintEventArgs e) { }
     protected override void OnPaint(PaintEventArgs e) { r.Draw(e.Graphics, ClientSize.Width, ClientSize.Height, c, (DateTime.Now - start).TotalSeconds, DateTime.Now, true); }
+
+    public static List<Saver> CreateAll()
+    {
+        Quitting = false; lastSec = -1;
+        var c = Config.Load(); var start = DateTime.Now; var l = new List<Saver>();
+        foreach (var s in Screen.AllScreens) l.Add(new Saver(s, s.Primary, c, start));
+        return l;
+    }
+}
+class MultiContext : ApplicationContext
+{
+    int n;
+    public MultiContext(List<Saver> forms) { n = forms.Count; foreach (var f in forms) { f.FormClosed += (o, e) => { if (--n == 0) ExitThread(); }; f.Show(); } }
+}
+
+// ---------------------------------------------------------------- install / uninstall (the exe installs itself)
+static class Installer
+{
+    public static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Driftime"); } }
+    static string Lnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Driftime.lnk"); } }
+    const string Desk = @"Control Panel\Desktop";
+
+    static void KillOthers()
+    {
+        int me = Process.GetCurrentProcess().Id;
+        foreach (var p in Process.GetProcessesByName("Driftime")) if (p.Id != me) { try { p.Kill(); p.WaitForExit(3000); } catch { } }
+    }
+    static void RemoveLegacyTask()   // v1.0 had a wallpaper task; make sure it is gone
+    {
+        try { var p = Process.Start(new ProcessStartInfo("schtasks.exe", "/Delete /TN \"Driftime Wallpaper\" /F") { CreateNoWindow = true, UseShellExecute = false }); p.WaitForExit(5000); } catch { }
+    }
+    public static int Install(int idleMinutes)
+    {
+        string exe = Application.ExecutablePath, dir = Dir, target = Path.Combine(dir, "Driftime.exe"), scr = Path.Combine(dir, "Driftime.scr");
+        Directory.CreateDirectory(dir); KillOthers(); RemoveLegacyTask();
+        if (!string.Equals(Path.GetFullPath(exe), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) File.Copy(exe, target, true);
+        File.Copy(target, scr, true);                       // screensavers must use the .scr extension
+        using (var k = Registry.CurrentUser.OpenSubKey(Desk, true))
+        {
+            k.SetValue("SCRNSAVE.EXE", scr, RegistryValueKind.String);
+            k.SetValue("ScreenSaveActive", "1", RegistryValueKind.String);
+            if (idleMinutes > 0) k.SetValue("ScreenSaveTimeOut", (idleMinutes * 60).ToString(), RegistryValueKind.String);
+            else if (!(k.GetValue("ScreenSaveTimeOut") is string)) k.SetValue("ScreenSaveTimeOut", "300", RegistryValueKind.String);
+        }
+        try
+        {
+            var t = Type.GetTypeFromProgID("WScript.Shell"); object sh = Activator.CreateInstance(t);
+            object l = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { Lnk });
+            Type lt = l.GetType();
+            lt.InvokeMember("TargetPath", BindingFlags.SetProperty, null, l, new object[] { target });
+            lt.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, l, new object[] { dir });
+            lt.InvokeMember("Description", BindingFlags.SetProperty, null, l, new object[] { "Driftime settings" });
+            lt.InvokeMember("Save", BindingFlags.InvokeMethod, null, l, null);
+        }
+        catch { }
+        Console_("Installed to " + dir + " - screensaver after " + Sys.GetIdleMinutes() + " min idle.");
+        return 0;
+    }
+    public static int Uninstall(bool keepFiles)
+    {
+        KillOthers(); RemoveLegacyTask();
+        try { using (var k = Registry.CurrentUser.OpenSubKey(Desk, true)) { string cur = k.GetValue("SCRNSAVE.EXE") as string; if (cur != null && cur.StartsWith(Dir, StringComparison.OrdinalIgnoreCase)) k.DeleteValue("SCRNSAVE.EXE", false); } } catch { }
+        try { File.Delete(Lnk); } catch { }
+        if (!keepFiles && Directory.Exists(Dir))
+        {
+            try { Directory.Delete(Dir, true); }
+            catch   // we are probably running from inside it: delete once we have exited
+            { try { Process.Start(new ProcessStartInfo("cmd.exe", "/c timeout /t 3 /nobreak >nul & rmdir /s /q \"" + Dir + "\"") { CreateNoWindow = true, UseShellExecute = false }); } catch { } }
+        }
+        Console_("Driftime uninstalled.");
+        return 0;
+    }
+    public static bool Quiet;
+    static void Console_(string s) { if (Quiet) return; try { MessageBox.Show(s, "Driftime"); } catch { } }
 }
 
 // ---------------------------------------------------------------- settings UI
@@ -220,43 +473,44 @@ class Settings : Form
 {
     static readonly Color BgC = Color.FromArgb(20, 24, 27), PanelC = Color.FromArgb(28, 33, 37), Fg = Color.FromArgb(230, 234, 234), Dim = Color.FromArgb(140, 150, 152), Accent = Color.FromArgb(95, 179, 179), Field = Color.FromArgb(40, 47, 52);
     static readonly string[] Needles = { "Bar", "Taper", "Spear", "Arrow", "Line" };
+    static readonly string[] Corners = { "Off", "Top left", "Top right", "Bottom left", "Bottom right" };
 
     public Config c = Config.Load(); Renderer r = new Renderer(); Panel preview; Timer t = new Timer { Interval = 40 };
     DateTime start = DateTime.Now; bool loading;
-    ComboBox presetBox; Label status; List<Action> pullers = new List<Action>();
+    ComboBox presetBox; Button delBtn; Label status; List<Action> pullers = new List<Action>();
     List<FlowLayoutPanel> pages = new List<FlowLayoutPanel>(); List<Button> tabBtns = new List<Button>();
     public Dictionary<string, Control> Map = new Dictionary<string, Control>();
     FlowLayoutPanel cur;
 
     public Settings()
     {
-        Text = "Driftime"; ClientSize = new Size(1380, 800); MinimumSize = new Size(1100, 680); StartPosition = FormStartPosition.CenterScreen;
+        Text = "Driftime " + App.Version; ClientSize = new Size(1380, 800); MinimumSize = new Size(1100, 680); StartPosition = FormStartPosition.CenterScreen;
         BackColor = BgC; ForeColor = Fg; Font = new Font("Segoe UI", 9.5f);
 
         preview = new Panel { Dock = DockStyle.Fill, BackColor = Color.Black };
-        typeof(Panel).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(preview, true, null);
+        typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(preview, true, null);
         preview.Paint += (s, e) => r.Draw(e.Graphics, preview.Width, preview.Height, c, (DateTime.Now - start).TotalSeconds, DateTime.Now, true);
 
         var right = new Panel { Dock = DockStyle.Right, Width = 540, BackColor = PanelC, Padding = new Padding(14, 10, 14, 10) };
         var content = new Panel { Dock = DockStyle.Fill };
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 130 };
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 120 };
         var tabs = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 6, 0, 0) };
         var header = new Panel { Dock = DockStyle.Top, Height = 92 };
         right.Controls.Add(content); right.Controls.Add(footer); right.Controls.Add(tabs); right.Controls.Add(header);
         Controls.Add(preview); Controls.Add(right);
 
-        // header: title + preset
         header.Controls.Add(new Label { Text = "Driftime", Font = new Font("Segoe UI Semibold", 16f), AutoSize = true, Left = 0, Top = 0, ForeColor = Fg });
-        header.Controls.Add(new Label { Text = "Preset", Left = 0, Top = 52, AutoSize = true, ForeColor = Dim });
-        presetBox = Combo_(header, 70, 48, 250, new List<string>(Config.PresetNames) { "Custom" }.ToArray());
-        presetBox.SelectedIndexChanged += (s, e) => { if (loading || presetBox.Text == "Custom") return; LoadConfig(Config.FromPreset(presetBox.Text, c.S("OrigWall"))); status.Text = "Preset \"" + presetBox.Text + "\" loaded - press Save to keep it."; };
+        header.Controls.Add(new Label { Text = "Preset", Left = 0, Top = 54, AutoSize = true, ForeColor = Dim });
+        presetBox = Combo_(header, 62, 50, 215, new string[0]);
+        presetBox.SelectedIndexChanged += (s, e) => { if (loading || presetBox.Text == "Custom") return; LoadConfig(Config.FromPreset(presetBox.Text, c)); status.Text = "Preset \"" + presetBox.Text + "\" loaded - press Save to keep it."; };
+        Btn_(header, "Save as...", 285, 49, 100, false, () => SavePresetDialog());
+        delBtn = Btn_(header, "Delete", 391, 49, 80, false, () => DeletePreset());
 
-        // pages
-        string[] names = { "Numbers", "Light", "Size", "Needles" };
+        string[] names = { "Numbers", "Light", "Size", "Needles", "Extras", "System" };
         for (int i = 0; i < names.Length; i++)
         {
             int idx = i;
-            var b = new Button { Text = names[i], Width = 118, Height = 32, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 4, 0) };
+            var b = new Button { Text = names[i], Width = 80, Height = 32, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 4, 0) };
             b.FlatAppearance.BorderSize = 0; b.Click += (s, e) => SelectTab(idx); tabs.Controls.Add(b); tabBtns.Add(b);
             var pg = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Visible = false, Padding = new Padding(0, 8, 0, 0) };
             content.Controls.Add(pg); pages.Add(pg);
@@ -267,38 +521,81 @@ class Settings : Form
         Slider("Number size", "NumSize", 40, 220); Colour("Number color", "NumColor");
         Slider("Floating speed (0 = still)", "FloatSpeed", 0, 500); Slider("Floating distance", "FloatAmount", 0, 400);
         cur = pages[1];
-        Toggle("Background light on", "LightOn"); Colour("Light color", "LightColor"); Colour("Wall color", "BgColor"); Slider("Light size", "LightSize", 20, 300);
+        Toggle("Background light on", "LightOn"); Pick("Light color from", "LightMode", Looks.Modes);
+        Note("Fixed uses the colour below. Windows accent follows your Windows colour. Time of day drifts warm at dawn and dusk, cool at midday and night.");
+        Colour("Light color (Fixed)", "LightColor"); Colour("Wall color", "BgColor"); Slider("Light size", "LightSize", 20, 300);
         cur = pages[2];
         Slider("Overall size", "ClockSize", 30, 220); Slider("Width", "ClockW", 30, 250); Slider("Height", "ClockH", 30, 250);
         cur = pages[3];
         Sub("Hour needle"); Pick("Style", "HStyle", Needles); Slider("Length", "HLen", 20, 100); Slider("Width", "HWid", 2, 100); Colour("Color", "HColor");
         Sub("Minute needle"); Pick("Style", "MStyle", Needles); Slider("Length", "MLen", 20, 110); Slider("Width", "MWid", 2, 100); Colour("Color", "MColor");
-        Sub("Second needle (screensaver only)"); Toggle("Show seconds", "SOn"); Pick("Style", "SStyle", Needles); Slider("Length", "SLen", 20, 120); Slider("Width", "SWid", 1, 60); Colour("Color", "SColor");
+        Sub("Second needle"); Toggle("Show seconds", "SOn"); Pick("Style", "SStyle", Needles); Slider("Length", "SLen", 20, 120); Slider("Width", "SWid", 1, 60); Colour("Color", "SColor");
         Sub("Centre"); Pick("Hub", "Hub", new[] { "Blob", "Dot", "None" });
+        cur = pages[4];
+        Sub("Date"); Pick("Show date in a corner", "ShowDate", Corners); Slider("Date size", "DateSize", 40, 250); Colour("Date color", "DateColor");
+        Sub("Sound"); Toggle("Soft tick every second", "SoundOn"); Slider("Tick volume", "SoundVol", 5, 100);
+        Sub("Fade"); Toggle("Fade in and out", "Fade");
+        cur = pages[5];
+        Sub("When does it start?"); Slider("Minutes with no keyboard or mouse", "IdleMin", 1, 30);
+        Note("This is Windows' own screensaver wait time. It is applied when you press Save. Keep your display-off and sleep timers (Settings > System > Power) longer than this, or the screen turns off first.");
 
-        // footer
-        var save = Btn_(footer, "Save", 0, 0, 140, true, () => { c.Save(); status.Text = "Saved. Everything picks this up automatically."; });
-        Btn_(footer, "Save + set wallpaper now", 150, 0, 316, false, () => { c.Save(); Native.ApplyWallpaper(c); status.Text = "Saved and wallpaper updated (" + DateTime.Now.ToString("HH:mm") + ")."; });
-        Btn_(footer, "Restore my old wallpaper", 0, 42, 233, false, () => { string o = c.S("OrigWall"); if (o != "" && File.Exists(o)) { Native.SetWallpaper(o); status.Text = "Your old wallpaper is back. (The minute updater will replace it again; turn that off in Task Scheduler if needed.)"; } else status.Text = "No old wallpaper recorded yet."; });
-        Btn_(footer, "Reset to Default", 233, 42, 233, false, () => { LoadConfig(Config.FromPreset("Default", c.S("OrigWall"))); status.Text = "Reset - press Save to keep it."; });
-        status = new Label { Left = 0, Top = 88, Width = 460, Height = 40, ForeColor = Dim };
+        Btn_(footer, "Save", 0, 0, 120, true, () => { SaveAll(); status.Text = "Saved. The screensaver uses this the next time it starts."; });
+        Btn_(footer, "Preview screensaver", 128, 0, 190, false, () => { SaveAll(); try { Process.Start(Application.ExecutablePath, "/s"); } catch { } status.Text = "Saved and started. Click or move the mouse to come back."; });
+        Btn_(footer, "Reset to Default", 326, 0, 140, false, () => { LoadConfig(Config.FromPreset("Default", c)); status.Text = "Reset - press Save to keep it."; });
+        status = new Label { Left = 0, Top = 46, Width = 480, Height = 60, ForeColor = Dim };
         footer.Controls.Add(status);
 
         LoadConfig(c);
         SelectTab(0);
         t.Tick += (s, e) => preview.Invalidate(); t.Start();
-        FormClosing += (s, e) => { try { c.Save(); } catch { } };
+        FormClosing += (s, e) => { try { SaveAll(); } catch { } };
     }
 
-    public void SelectTab(int i)
+    public void SaveAll() { c.Save(); Sys.SetIdleMinutes((int)c.D("IdleMin")); }
+    public void SelectTab(int i) { for (int k = 0; k < pages.Count; k++) { pages[k].Visible = k == i; tabBtns[k].BackColor = k == i ? Accent : Field; tabBtns[k].ForeColor = k == i ? Color.Black : Fg; } }
+
+    void RefreshPresetBox()
     {
-        for (int k = 0; k < pages.Count; k++) { pages[k].Visible = k == i; tabBtns[k].BackColor = k == i ? Accent : Field; tabBtns[k].ForeColor = k == i ? Color.Black : Fg; }
+        presetBox.Items.Clear(); presetBox.Items.AddRange(Config.PresetNames);
+        foreach (var n in UserPresets.Names()) if (!Config.IsBuiltin(n)) presetBox.Items.Add(n);
+        presetBox.Items.Add("Custom");
+        presetBox.SelectedItem = presetBox.Items.Contains(c.S("Preset")) ? c.S("Preset") : "Custom";
+        delBtn.Enabled = !Config.IsBuiltin(presetBox.Text) && presetBox.Text != "Custom";
     }
-    public void LoadConfig(Config nc) { loading = true; c = nc; foreach (var p in pullers) p(); presetBox.Text = Array.IndexOf(Config.PresetNames, c.S("Preset")) >= 0 ? c.S("Preset") : "Custom"; loading = false; }
-    void Touch() { if (loading) return; loading = true; presetBox.Text = "Custom"; c.Set("Preset", "Custom"); loading = false; }
+    public void LoadConfig(Config nc) { loading = true; c = nc; foreach (var p in pullers) p(); RefreshPresetBox(); loading = false; }
+    void Changed(string key)
+    {
+        if (loading || Array.IndexOf(Config.SystemKeys, key) >= 0) return;
+        loading = true; c.Set("Preset", "Custom"); presetBox.SelectedItem = "Custom"; delBtn.Enabled = false; loading = false;
+    }
+
+    public void SavePreset(string raw)
+    {
+        string name = UserPresets.Clean(raw);
+        if (name == "") { status.Text = "Type a name first."; return; }
+        if (Config.IsBuiltin(name) || name == "Custom") { status.Text = "\"" + name + "\" is a built-in name. Pick another."; return; }
+        UserPresets.Save(name, c); c.Set("Preset", name); loading = true; RefreshPresetBox(); loading = false;
+        status.Text = "Preset \"" + name + "\" saved. It now shows in the Preset list.";
+    }
+    public void DeletePreset()
+    {
+        string n = presetBox.Text; if (Config.IsBuiltin(n) || n == "Custom") return;
+        UserPresets.Delete(n); c.Set("Preset", "Custom"); loading = true; RefreshPresetBox(); loading = false; status.Text = "Preset \"" + n + "\" deleted (your current look is unchanged).";
+    }
+    void SavePresetDialog()
+    {
+        using (var f = new Form { Text = "Save preset", ClientSize = new Size(340, 120), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, BackColor = PanelC, ForeColor = Fg })
+        {
+            var tb = new TextBox { Left = 16, Top = 40, Width = 306, BackColor = Field, ForeColor = Fg, BorderStyle = BorderStyle.FixedSingle };
+            var ok = new Button { Text = "Save", Left = 166, Top = 76, Width = 76, DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat, BackColor = Accent, ForeColor = Color.Black };
+            var cancel = new Button { Text = "Cancel", Left = 248, Top = 76, Width = 76, DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat, BackColor = Field, ForeColor = Fg };
+            f.Controls.Add(new Label { Text = "Name for your look:", Left = 16, Top = 14, AutoSize = true }); f.Controls.Add(tb); f.Controls.Add(ok); f.Controls.Add(cancel);
+            f.AcceptButton = ok; f.CancelButton = cancel;
+            if (f.ShowDialog(this) == DialogResult.OK) SavePreset(tb.Text);
+        }
+    }
 
     static string[] InstalledFonts() { var l = new List<string>(); foreach (var f in FontFamily.Families) l.Add(f.Name); return l.ToArray(); }
-
     ComboBox Combo_(Control parent, int x, int y, int w, string[] items)
     {
         var cb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Field, ForeColor = Fg, Left = x, Top = y, Width = w, MaxDropDownItems = 14 };
@@ -309,28 +606,29 @@ class Settings : Form
         var b = new Button { Text = text, Left = x, Top = y, Width = w, Height = 34, FlatStyle = FlatStyle.Flat, BackColor = primary ? Accent : Field, ForeColor = primary ? Color.Black : Fg };
         b.FlatAppearance.BorderSize = 0; b.Click += (s, e) => a(); parent.Controls.Add(b); return b;
     }
-    Panel Row(string label) { var p = new Panel { Width = 440, Height = 36, Margin = new Padding(0, 0, 0, 2) }; p.Controls.Add(new Label { Text = label, Left = 0, Top = 9, Width = 160, ForeColor = Fg }); cur.Controls.Add(p); return p; }
+    Panel Row(string label) { var p = new Panel { Width = 460, Height = 36, Margin = new Padding(0, 0, 0, 2) }; p.Controls.Add(new Label { Text = label, Left = 0, Top = 9, Width = 160, Height = 20, ForeColor = Fg }); cur.Controls.Add(p); return p; }
     void Sub(string s) { cur.Controls.Add(new Label { Text = s, Font = new Font("Segoe UI Semibold", 10f), ForeColor = Accent, AutoSize = true, Padding = new Padding(0, 12, 0, 2) }); }
+    void Note(string s) { cur.Controls.Add(new Label { Text = s, ForeColor = Dim, Width = 440, Height = 62, Margin = new Padding(0, 2, 0, 6) }); }
 
     void Pick(string label, string key, string[] items)
     {
         var row = Row(label); var cb = Combo_(row, 165, 5, 270, items); Map[key] = cb;
-        cb.SelectedIndexChanged += (s, e) => { if (loading) return; c.Set(key, cb.Text); Touch(); };
+        cb.SelectedIndexChanged += (s, e) => { if (loading) return; c.Set(key, cb.Text); Changed(key); };
         pullers.Add(() => { cb.Text = c.S(key); if (cb.SelectedIndex < 0 && cb.Items.Count > 0) cb.SelectedIndex = 0; });
     }
     void Toggle(string label, string key)
     {
         var row = Row(label); var cb = new CheckBox { Left = 165, Top = 8, Width = 24, Height = 20 }; row.Controls.Add(cb); Map[key] = cb;
-        cb.CheckedChanged += (s, e) => { if (loading) return; c.Set(key, cb.Checked ? "1" : "0"); Touch(); };
+        cb.CheckedChanged += (s, e) => { if (loading) return; c.Set(key, cb.Checked ? "1" : "0"); Changed(key); };
         pullers.Add(() => cb.Checked = c.B(key));
     }
     void Slider(string label, string key, int min, int max)
     {
         var row = Row(label);
-        var tb = new TrackBar { Left = 160, Top = 3, Width = 220, Height = 30, Minimum = min, Maximum = max, TickStyle = TickStyle.None, AutoSize = false, BackColor = PanelC };
-        var val = new Label { Left = 384, Top = 9, Width = 52, TextAlign = ContentAlignment.MiddleRight, ForeColor = Dim };
+        var tb = new TrackBar { Left = 160, Top = 3, Width = 240, Height = 30, Minimum = min, Maximum = max, TickStyle = TickStyle.None, AutoSize = false, BackColor = PanelC };
+        var val = new Label { Left = 404, Top = 9, Width = 50, TextAlign = ContentAlignment.MiddleRight, ForeColor = Dim };
         row.Controls.Add(tb); row.Controls.Add(val); Map[key] = tb;
-        tb.ValueChanged += (s, e) => { val.Text = tb.Value.ToString(); if (loading) return; c.SetD(key, tb.Value); Touch(); };
+        tb.ValueChanged += (s, e) => { val.Text = tb.Value.ToString(); if (loading) return; c.SetD(key, tb.Value); Changed(key); };
         pullers.Add(() => { int v = (int)Math.Round(c.D(key)); tb.Value = Math.Max(min, Math.Min(max, v)); val.Text = tb.Value.ToString(); });
     }
     void Colour(string label, string key)
@@ -340,7 +638,7 @@ class Settings : Form
         b.Click += (s, e) => { using (var d = new ColorDialog { Color = c.C(key), FullOpen = true }) if (d.ShowDialog() == DialogResult.OK) SetColour(key, d.Color); };
         pullers.Add(() => { b.BackColor = c.C(key); hex.Text = "#" + c.S(key); });
     }
-    public void SetColour(string key, Color col) { c.SetC(key, col); var b = (Button)Map[key]; b.BackColor = col; Touch(); foreach (var p in pullers) { } }
+    public void SetColour(string key, Color col) { c.SetC(key, col); ((Button)Map[key]).BackColor = col; Changed(key); }
 
     // drives the UI like a user would; used by /ui
     public string SelfTest(string pngPath)
@@ -356,61 +654,124 @@ class Settings : Form
         sb.AppendLine("toggles -> NumGlow=" + c.S("NumGlow") + " SOn=" + c.S("SOn"));
         SetColour("NumColor", Color.Orange); ((ComboBox)Map["Font"]).SelectedItem = "Georgia"; Application.DoEvents();
         sb.AppendLine("color/font -> NumColor=" + c.S("NumColor") + " Font=" + c.S("Font"));
+        // date, colour mode
+        ((ComboBox)Map["ShowDate"]).SelectedItem = "Top right"; ((ComboBox)Map["LightMode"]).SelectedItem = "Time of day"; Application.DoEvents();
+        sb.AppendLine("date/light -> ShowDate=" + c.S("ShowDate") + " LightMode=" + c.S("LightMode"));
+        // user preset: save, reload elsewhere, delete
+        SavePreset("ZZ Self Test"); Application.DoEvents();
+        sb.AppendLine("user preset saved -> in list=" + presetBox.Items.Contains("ZZ Self Test") + " label=" + presetBox.Text + " deleteEnabled=" + delBtn.Enabled);
+        presetBox.SelectedItem = "Default"; Application.DoEvents();
+        sb.AppendLine("preset Default -> ShowDate=" + c.S("ShowDate") + " LightMode=" + c.S("LightMode") + " Font=" + c.S("Font") + " NumSize=" + c.S("NumSize"));
+        presetBox.SelectedItem = "ZZ Self Test"; Application.DoEvents();
+        sb.AppendLine("user preset reloaded -> ShowDate=" + c.S("ShowDate") + " LightMode=" + c.S("LightMode") + " Font=" + c.S("Font") + " NumSize=" + c.S("NumSize") + " SOn=" + c.S("SOn"));
+        DeletePreset(); Application.DoEvents();
+        sb.AppendLine("user preset deleted -> in list=" + presetBox.Items.Contains("ZZ Self Test") + " label=" + presetBox.Text);
+        // system settings must survive preset changes
+        ((CheckBox)Map["SoundOn"]).Checked = true; ((TrackBar)Map["SoundVol"]).Value = 55; ((TrackBar)Map["IdleMin"]).Value = 7; presetBox.SelectedItem = "Midnight"; Application.DoEvents();
+        sb.AppendLine("system keys survive a preset -> SoundOn=" + c.S("SoundOn") + " SoundVol=" + c.S("SoundVol") + " IdleMin=" + c.S("IdleMin") + " (preset=" + c.S("Preset") + ")");
         presetBox.SelectedItem = "Default"; Application.DoEvents();
         sb.AppendLine("preset Default restores -> NumSize=" + c.S("NumSize") + " NumGlow=" + c.S("NumGlow") + " SOn=" + c.S("SOn") + " Font=" + c.S("Font") + " sliderNumSize=" + ((TrackBar)Map["NumSize"]).Value);
-        // screenshots of each tab
-        var tiles = new List<Bitmap>();
-        for (int i = 0; i < 4; i++) { SelectTab(i); Application.DoEvents(); var bm = new Bitmap(Width, Height); DrawToBitmap(bm, new Rectangle(0, 0, Width, Height)); tiles.Add(bm); }
-        tiles[0].Save(pngPath.Replace(".png", "_numbers.png")); tiles[3].Save(pngPath.Replace(".png", "_needles.png"));
-        Close(); return sb.ToString();
+        for (int i = 0; i < 6; i++) { SelectTab(i); Application.DoEvents(); using (var bm = new Bitmap(Width, Height)) { DrawToBitmap(bm, new Rectangle(0, 0, Width, Height)); bm.Save(pngPath.Replace(".png", "_tab" + i + ".png")); } }
+        FormClosing -= null; try { File.Delete(Path.Combine(Config.Dir, "presets.ini")); } catch { }
+        Hide(); return sb.ToString();
     }
 }
 
+// ---------------------------------------------------------------- entry point + self-tests
 static class Program
 {
     [STAThread]
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
-        Native.SetProcessDPIAware();
-        string a = args.Length > 0 ? args[0].ToLowerInvariant() : "/c";
+        try { NativeDpi(); } catch { }
         Application.EnableVisualStyles();
-        if (a.StartsWith("/w")) { Native.ApplyWallpaper(Config.Load()); return; }
-        if (a.StartsWith("/s")) { Application.Run(new Saver()); return; }
-        if (a.StartsWith("/p")) return;
-        if (a == "/t" && args.Length > 1) { ContactSheet(args[1]); return; }
-        if (a == "/ui" && args.Length > 1) { var f = new Settings(); File.WriteAllText(args[1] + ".txt", f.SelfTest(args[1])); return; }
-        Application.Run(new Settings());
+        string a = args.Length > 0 ? args[0].ToLowerInvariant() : "/c";
+        Installer.Quiet = Array.IndexOf(args, "/quiet") >= 0;
+        if (a == "/install") { int m; return Installer.Install(args.Length > 1 && int.TryParse(args[1], out m) ? m : 0); }
+        if (a == "/uninstall") return Installer.Uninstall(args.Length > 1 && args[1].ToLowerInvariant() == "keep");
+        if (a == "/t" && args.Length > 1) { ContactSheet(args[1]); return 0; }
+        if (a == "/ui" && args.Length > 1) { var f = new Settings(); File.WriteAllText(args[1] + ".txt", f.SelfTest(args[1])); return 0; }
+        if (a == "/st" && args.Length > 1) { SaverTest(args[1]); return 0; }
+        string key = a.Length >= 2 ? a.Substring(0, 2) : a;
+        if (key == "/s") { Application.Run(new MultiContext(Saver.CreateAll())); return 0; }
+        if (key == "/p") return 0;                       // tiny preview pane in the screensaver dialog: left blank
+        Application.Run(new Settings());                 // no argument, /c
+        return 0;
     }
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetProcessDPIAware();
+    static void NativeDpi() { SetProcessDPIAware(); }
 
-    // renders every preset + every needle style + size variants to one image, at a fixed time
+    // runs the real screensaver (as Windows would) and checks it fades in, then fades out and exits after RequestQuit
+    static void SaverTest(string outPath)
+    {
+        var sb = new StringBuilder(); Saver.IgnoreInput = true; var forms = Saver.CreateAll(); int closed = 0;
+        var ctx = new MultiContext(forms);
+        foreach (var f in forms) f.FormClosed += (o, e) => closed++;
+        sb.AppendLine("monitors=" + forms.Count);
+        var sw = Stopwatch.StartNew(); double mid = -1, full = -1, early = -1; long quitAt = -1; bool quit = false;
+        var drv = new Timer { Interval = 25 };
+        drv.Tick += (o, e) =>
+        {
+            long ms = sw.ElapsedMilliseconds;
+            if (!quit)
+            {
+                if (mid < 0 && ms > 400) mid = forms[0].Opacity;
+                if (ms > 1600) { full = forms[0].Opacity; quit = true; quitAt = ms; Saver.RequestQuit(); }
+            }
+            else
+            {
+                if (early < 0 && ms - quitAt > 150 && closed < forms.Count) early = forms[0].Opacity;
+                if (closed >= forms.Count || ms - quitAt > 4000) { drv.Stop(); ctx.ExitThread(); }
+            }
+        };
+        drv.Start();
+        Application.Run(ctx);
+        long took = sw.ElapsedMilliseconds - quitAt;
+        sb.AppendLine("fade-in: opacity at 0.4s=" + mid.ToString("0.00") + ", at 1.6s=" + full.ToString("0.00"));
+        sb.AppendLine("fade-out: opacity at 0.15s after quit=" + early.ToString("0.00") + ", all " + forms.Count + " window(s) closed " + took + " ms after quit (closed=" + closed + ")");
+        var wav = Tick.Wav(30);
+        sb.AppendLine("tick sound: " + wav.Length + " bytes, header=" + Encoding.ASCII.GetString(wav, 0, 4) + "/" + Encoding.ASCII.GetString(wav, 8, 4));
+        File.WriteAllText(outPath, sb.ToString());
+    }
+    class Tile { public string L; public Config C; public DateTime N; public Tile(string l, Config c, DateTime n) { L = l; C = c; N = n; } }
     static void ContactSheet(string path)
     {
-        var tiles = new List<KeyValuePair<string, Config>>();
-        foreach (var p in Config.PresetNames) tiles.Add(new KeyValuePair<string, Config>("preset: " + p, Config.FromPreset(p, "")));
+        var def = DateTime.Today.AddHours(10).AddMinutes(10).AddSeconds(30);
+        var tiles = new List<Tile>();
+        foreach (var p in Config.PresetNames) tiles.Add(new Tile("preset: " + p, Config.FromPreset(p, null), def));
         foreach (var n in new[] { "Bar", "Taper", "Spear", "Arrow", "Line" })
         {
-            var c = Config.FromPreset("Default", ""); c.Set("HStyle", n); c.Set("MStyle", n); c.Set("SStyle", n); c.Set("HWid", "30"); c.Set("MWid", "20");
-            tiles.Add(new KeyValuePair<string, Config>("needles: " + n, c));
+            var c = Config.FromPreset("Default", null); c.Set("HStyle", n); c.Set("MStyle", n); c.Set("SStyle", n); c.Set("HWid", "30"); c.Set("MWid", "20");
+            tiles.Add(new Tile("needles: " + n, c, def));
         }
-        var big = Config.FromPreset("Default", ""); big.Set("ClockSize", "160"); big.Set("ClockW", "100"); big.Set("NumSize", "70"); tiles.Add(new KeyValuePair<string, Config>("size 160 / numbers 70", big));
-        var wide = Config.FromPreset("Default", ""); wide.Set("ClockW", "180"); wide.Set("ClockH", "80"); wide.Set("Hub", "Dot"); tiles.Add(new KeyValuePair<string, Config>("wide 180x80 dot hub", wide));
-        var fonts = Config.FromPreset("Default", ""); fonts.Set("Font", "Consolas"); fonts.Set("NumColor", "FFD27A"); fonts.Set("LightColor", "553311"); tiles.Add(new KeyValuePair<string, Config>("font Consolas, gold, orange light", fonts));
-        var nolight = Config.FromPreset("Default", ""); nolight.Set("LightOn", "0"); nolight.Set("NumGlow", "0"); nolight.Set("Hub", "None"); tiles.Add(new KeyValuePair<string, Config>("no light/glow/hub", nolight));
-        int tw = 640, th = 360, cols = 4, rows = (tiles.Count + cols - 1) / cols;
-        var now = new DateTime(2026, 1, 1, 10, 10, 30);
+        var big = Config.FromPreset("Default", null); big.Set("ClockSize", "160"); big.Set("ClockW", "100"); big.Set("NumSize", "70"); tiles.Add(new Tile("size 160 / numbers 70", big, def));
+        var wide = Config.FromPreset("Default", null); wide.Set("ClockW", "180"); wide.Set("ClockH", "80"); wide.Set("Hub", "Dot"); tiles.Add(new Tile("wide 180x80 dot hub", wide, def));
+        var d1 = Config.FromPreset("Default", null); d1.Set("ShowDate", "Top right"); tiles.Add(new Tile("date: top right", d1, def));
+        var d2 = Config.FromPreset("Neon", null); d2.Set("ShowDate", "Bottom left"); d2.Set("DateSize", "150"); tiles.Add(new Tile("date: bottom left, 150%, Neon", d2, def));
+        var d3 = Config.FromPreset("Paper", null); d3.Set("ShowDate", "Bottom right"); tiles.Add(new Tile("date: bottom right, Paper", d3, def));
+        foreach (int hh in new[] { 3, 7, 13, 19, 22 })
+        {
+            var c = Config.FromPreset("Default", null); c.Set("LightMode", "Time of day"); c.Set("LightSize", "160");
+            tiles.Add(new Tile("light: time of day " + hh + ":00", c, DateTime.Today.AddHours(hh).AddMinutes(0).AddSeconds(30)));
+        }
+        var acc = Config.FromPreset("Default", null); acc.Set("LightMode", "Windows accent"); acc.Set("LightSize", "160"); tiles.Add(new Tile("light: Windows accent", acc, def));
+        int tw = 512, th = 288, cols = 6, rows = (tiles.Count + cols - 1) / cols;
         using (var sheet = new Bitmap(tw * cols, th * rows))
         using (var g = Graphics.FromImage(sheet))
         {
             g.Clear(Color.Black);
             for (int i = 0; i < tiles.Count; i++)
-            {
                 using (var tile = new Bitmap(tw, th))
                 {
-                    using (var tg = Graphics.FromImage(tile)) { new Renderer().Draw(tg, tw, th, tiles[i].Value, 3.0, now, true); tg.DrawString(tiles[i].Key, new Font("Segoe UI", 10f), Brushes.Yellow, 6, 4); }
+                    using (var tg = Graphics.FromImage(tile)) { new Renderer().Draw(tg, tw, th, tiles[i].C, 3.0, tiles[i].N, true); tg.DrawString(tiles[i].L, new Font("Segoe UI", 9f), Brushes.Yellow, 6, 4); }
                     g.DrawImage(tile, (i % cols) * tw, (i / cols) * th);
                 }
-            }
             sheet.Save(path);
         }
+        var sb = new StringBuilder(); sb.AppendLine("tiles=" + tiles.Count);
+        var tod = Config.FromPreset("Default", null); tod.Set("LightMode", "Time of day");
+        foreach (int hh in new[] { 0, 6, 7, 12, 19, 22, 24 }) { var col = Looks.Light(tod, DateTime.Today.AddHours(hh == 24 ? 23.99 : hh)); sb.AppendLine("time-of-day " + hh + ":00 -> #" + col.R.ToString("X2") + col.G.ToString("X2") + col.B.ToString("X2")); }
+        var ac = Sys.Accent(); sb.AppendLine("windows accent = #" + ac.R.ToString("X2") + ac.G.ToString("X2") + ac.B.ToString("X2"));
+        File.WriteAllText(path + ".txt", sb.ToString());
     }
 }

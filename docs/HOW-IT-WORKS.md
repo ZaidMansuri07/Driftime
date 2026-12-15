@@ -1,28 +1,28 @@
 # How it works
 
-## One exe, four jobs
+## One exe, several jobs
 
-`src/Driftime.cs` (~390 lines, no dependencies beyond Windows) contains:
+`src/Driftime.cs` (~650 lines, nothing beyond Windows) contains:
 
 | Piece | Role |
 |---|---|
-| `Config` | Reads/writes `config.ini`; defines the presets |
-| `Renderer` | Draws the whole clock with GDI+ onto any `Graphics` (screen, preview, or a bitmap). Number outlines are built once (`GraphicsPath`) and cached |
-| `Saver` | Full-screen form for screensaver mode; ~25 fps; exits on input |
-| `Settings` | The settings window: dark UI, live preview, bindings between controls and `Config` |
-| `Native` | Applies the wallpaper (`SystemParametersInfo`) and remembers your original one |
+| `Config`, `UserPresets` | `config.ini`, built-in presets, your own presets (`presets.ini`) |
+| `Looks` | Background light colour: fixed, Windows accent, time of day |
+| `Renderer` | Draws the whole clock with GDI+ onto any `Graphics`. Number outlines are built once and cached |
+| `Saver` | One borderless full-screen form per monitor; ~25 fps; fade in/out; optional tick; exits on input |
+| `Settings` | Dark settings window, live preview, bindings to `Config` |
+| `Installer` | `/install` and `/uninstall`: copies itself, registers the screensaver, Start menu shortcut |
+| `Sys` | Registry helpers (idle time, Windows accent colour) |
 
-All four modes share `Renderer`, so the preview, the screensaver and the wallpaper always look the same.
+The preview, the screensaver and the self-test sheets all use `Renderer`, so they always look the same.
 
-## Why a screensaver + a minute-by-minute wallpaper?
+## Screensaver details
 
-The goal was a clock that is both live and almost free in RAM. Windows only offers two places to put your own pixels in a way that survives normal use:
-
-1. **The wallpaper** - a still image. Re-rendered every minute by a scheduled task (`Driftime.exe /w`, about one second of CPU, then the process ends, so 0 MB between updates).
-2. **The screensaver** - a program Windows launches after idle time. It can animate freely, and its RAM use only matters while you're away.
-
-Together: static-but-correct while you work, live while you're away.
-
+- Registered under `HKCU\Control Panel\Desktop` (`SCRNSAVE.EXE`, `ScreenSaveActive`, `ScreenSaveTimeOut`). Per user, no admin.
+- Windows starts `Driftime.scr /s`; the screensaver dialog's Settings button runs `/c`; the tiny preview pane (`/p`) is left blank.
+- Mouse jitter under 12 px is ignored so a bumped desk doesn't cancel it.
+- Fade uses window opacity (0.9 s in, 0.45 s out). The tick is a 25 ms click generated in memory and played with `SoundPlayer`.
+- The idle time is Windows' own setting; Driftime just reads and writes it.
 ## What was tried and did not work
 
 Recorded so nobody repeats it.
@@ -31,26 +31,12 @@ Recorded so nobody repeats it.
 - **Live wallpaper without an engine (own window behind the desktop icons).** Tried three ways on Windows 11 build 26300 (a child window of the WorkerW window, a child of Progman placed under `SHELLDLL_DefView`, and drawing directly onto the wallpaper window's DC). Windows reported the window as visible and correctly z-ordered, but nothing was composed on screen (verified with real screenshots). Recent Windows 11 builds changed how the desktop is composed, and engines like Lively use additional workarounds. This path was dropped; it also used ~50 MB RAM because of the .NET runtime.
 - **Syncing the laptop keyboard backlight colour.** On the test machine (Gigabyte G5 MF) the keyboard is a Sunplus HID device with a vendor-specific control channel and no Windows Dynamic Lighting (LampArray) support, and no vendor software installed. Not attempted.
 
-## Wallpaper details
-
-- Rendered at the primary screen's pixel size (the process is DPI-aware).
-- Two alternating file names (`wallA.png` / `wallB.png`) so Windows always reloads the image.
-- The first time Driftime replaces a wallpaper it records the previous one in `OrigWall`.
-- Scheduled task: `Driftime Wallpaper`, every 1 minute, current user, runs on battery, 1-minute limit, no overlapping runs.
-
-## Screensaver details
-
-- Registered under `HKCU\Control Panel\Desktop` (`SCRNSAVE.EXE`, `ScreenSaveActive`, `ScreenSaveTimeOut`). Per-user, no admin.
-- Windows starts `Driftime.scr /s`; the "Settings" button runs `/c`; the tiny preview pane (`/p`) is intentionally left blank.
-- Mouse jitter under 12 px is ignored so a bumped desk doesn't cancel it.
+- **A minute-by-minute wallpaper (v1.0).** Worked technically (a scheduled task re-rendered the wallpaper), but a still image next to a moving screensaver looked dead, so it was removed in v1.1.
 
 ## Testing
 
-No test framework; the exe has two self-test modes:
+No test framework; the exe has self-test modes, run in CI:
 
-- `Driftime.exe /t out.png` renders every preset, every needle style, large/wide sizes, a font change and a no-glow variant at a fixed time (10:10:30) into one contact sheet for eyeballing.
-- `Driftime.exe /ui out.png` opens the settings window and drives it like a user (load a preset, move a slider, change needle styles, toggles, colour, font, back to Default), then writes `out.png.txt` with what each control did, plus screenshots of the tabs.
-
-## Possible future work
-
-Multi-monitor support; a seconds-resolution wallpaper (e.g. 10 s) as an opt-in; user-saved presets; a GitHub release with a prebuilt exe.
+- `/t out.png` renders every preset, needle style, size, date corner and light mode into one contact sheet (and writes `out.png.txt` with the time-of-day colours).
+- `/ui out.png` drives the settings window like a user (presets, sliders, toggles, saving/reloading/deleting a user preset, checking that system settings survive preset changes) and writes `out.png.txt` plus a screenshot of each tab.
+- `/st out.txt` runs the real screensaver and checks that it fades in, fades out on request and closes.

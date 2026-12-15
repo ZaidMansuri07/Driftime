@@ -33,9 +33,19 @@ jobs:
           Start-Process ./dist/Driftime.exe -ArgumentList '/ui', "$PWD/ui.png" -Wait
           $r = Get-Content ui.png.txt -Raw
           $r
-          foreach ($need in 'preset Neon -> NumColor=5FF6FF', 'preset label=Custom', 'H=Spear M=Arrow S=Bar', 'NumGlow=0 SOn=0', 'Font=Georgia', 'preset Default restores -> NumSize=100') {
+          foreach ($need in 'preset Neon -> NumColor=5FF6FF', 'preset label=Custom', 'H=Spear M=Arrow S=Bar', 'NumGlow=0 SOn=0', 'Font=Georgia',
+                            'user preset saved -> in list=True', 'user preset reloaded -> ShowDate=Top right LightMode=Time of day Font=Georgia NumSize=150',
+                            'user preset deleted -> in list=False', 'SoundOn=1 SoundVol=55 IdleMin=7', 'preset Default restores -> NumSize=100') {
             if ($r -notmatch [regex]::Escape($need)) { throw "UI self-test failed: expected '$need'" }
           }
+
+      - name: Self-test - screensaver fades in and out
+        shell: pwsh
+        run: |
+          $p = Start-Process ./dist/Driftime.exe -ArgumentList '/st', "$PWD/st.txt" -PassThru
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'screensaver test timed out' }
+          $r = Get-Content st.txt -Raw; $r
+          if ($r -notmatch 'closed=1' -or $r -notmatch 'RIFF/WAVE') { throw 'screensaver self-test failed' }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -43,9 +53,8 @@ jobs:
           path: |
             dist/Driftime.exe
             sheet.png
-            ui_numbers.png
-            ui_needles.png
-
+            ui_tab0.png
+            ui_tab3.png
       - name: Attach the exe to the GitHub release (version tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh

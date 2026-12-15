@@ -3,45 +3,41 @@
 ## Install
 
 ```powershell
-.\scripts\build.ps1
-.\scripts\install.ps1                 # screensaver after 5 min idle (keeps an existing timeout)
-.\scripts\install.ps1 -IdleMinutes 10 # or choose the idle time up front
+.\scripts\build.ps1                    # or download Driftime.exe from the release
+.\scripts\install.ps1 -Minutes 5       # screensaver after 5 min idle (omit -Minutes to keep your current wait time)
 ```
 
-The installer (no admin rights needed):
+Same thing without scripts: `Driftime.exe /install 5`. No admin rights needed. It:
 
 1. copies the app to `%USERPROFILE%\Driftime\` (`Driftime.exe` and `Driftime.scr`),
 2. registers it as your screensaver,
-3. creates a scheduled task **Driftime Wallpaper** that redraws the wallpaper once a minute,
-4. adds a Start menu shortcut **Driftime**.
+3. adds a Start menu shortcut **Driftime**,
+4. removes the v1.0 "Driftime Wallpaper" task if you had it.
 
-Re-running the installer updates an existing install and keeps your settings.
+Re-running it updates an existing install and keeps your settings.
 
 ## Day to day
 
-You don't need to run anything. The wallpaper updates itself and the screensaver starts by itself. Open **Driftime** from the Start menu only to change how it looks.
+Run nothing. The screensaver starts by itself. Open **Driftime** from the Start menu only to change the look.
 
-## Changing the idle time (how long you can be AFK)
+## How long until it starts (AFK time)
 
-The screensaver starts after the idle time: no keyboard or mouse input for that long. Default: **5 minutes**.
+Settings window → **System** tab → slider (1-30 minutes) → Save. This is Windows' own screensaver wait time. Or from a terminal:
 
 ```powershell
 .\scripts\set-idle-minutes.ps1        # show the current value
-.\scripts\set-idle-minutes.ps1 10     # start after 10 minutes
+.\scripts\set-idle-minutes.ps1 1      # start after 1 minute
 ```
 
-You can also use Settings → Personalization → Lock screen → Screen saver → "Wait".
-
-Important: the **display-off** and **sleep** timers also count idle time. If the display turns off after 3 minutes, a 5-minute screensaver never appears. The script prints your current display-off time so you can check. (On the machine this was built on, both are set to "never".)
+The **display-off** and **sleep** timers also count idle time. If the display turns off before the screensaver would start, it never appears. Keep them longer (Settings → System → Power).
 
 ## Changing the look
 
-Open **Driftime** → pick a preset or tweak the sliders (the preview moves live) → **Save**.
+Pick a preset or tweak the controls (the preview moves live), then **Save**.
 
-- **Save**: keeps the settings. The wallpaper picks them up within a minute; the screensaver uses them next time it starts.
-- **Save + set wallpaper now**: also redraws the wallpaper immediately.
-- **Restore my old wallpaper**: puts back the wallpaper you had before Driftime. The minute task will replace it again; uninstall to stop that.
-- **Reset to Default**: loads the Default preset (press Save to keep it).
+- **Save as...** stores your current look under a name; it appears in the Preset list. **Delete** removes a saved preset.
+- **Preview screensaver** saves and starts it; click or move the mouse to return.
+- **Reset to Default** loads the Default preset (press Save to keep it).
 
 Closing the window also saves.
 
@@ -49,16 +45,19 @@ Closing the window also saves.
 
 | Command | What it does |
 |---|---|
-| `Driftime.exe` | Settings window |
-| `Driftime.exe /s` | Run the screensaver now (click, key or move the mouse to exit) |
-| `Driftime.exe /w` | Redraw the wallpaper once and exit |
-| `Driftime.exe /c` | Settings window (what Windows' screensaver "Settings" button runs) |
-| `Driftime.exe /t out.png` | Self-test: contact sheet of presets, needles and sizes |
-| `Driftime.exe /ui out.png` | Self-test: drives the settings UI and writes a report next to the PNG |
+| `Driftime.exe` / `/c` | Settings window |
+| `Driftime.exe /s` | Run the screensaver now (key, click or mouse move exits) |
+| `Driftime.exe /install [min]` | Install for this user |
+| `Driftime.exe /uninstall [keep]` | Remove; `keep` leaves the files |
+| `Driftime.exe /t out.png` | Self-test: contact sheet |
+| `Driftime.exe /ui out.png` | Self-test: drives the settings window |
+| `Driftime.exe /st out.txt` | Self-test: runs the screensaver, checks fade in/out |
+
+Add `/quiet` to `/install` or `/uninstall` to suppress the confirmation box.
 
 ## Uninstall
 
 ```powershell
-.\scripts\uninstall.ps1               # removes screensaver, task, shortcut, folder; restores old wallpaper
-.\scripts\uninstall.ps1 -KeepFiles    # keep %USERPROFILE%\Driftime
+.\scripts\uninstall.ps1           # screensaver, shortcut and folder
+.\scripts\uninstall.ps1 -Keep     # keep %USERPROFILE%\Driftime
 ```

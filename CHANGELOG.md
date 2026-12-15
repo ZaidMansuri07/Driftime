@@ -2,6 +2,27 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow [SemVer](https://semver.org/).
 
+## [1.1.0] - 2026-12-15
+
+Driftime is now a **screensaver only**. The v1.0 wallpaper mode was removed because a still wallpaper next to a moving screensaver looked dead.
+
+### Added
+- **Your own presets:** "Save as..." and "Delete" in the settings window (stored in `presets.ini`).
+- **Idle time slider** (1-30 min) on a new System tab.
+- **Multi-monitor:** the screensaver covers every monitor.
+- **Date in a corner** (Extras tab), with size and colour.
+- **Light colour modes:** Fixed, Windows accent colour, Time of day.
+- **Soft tick** every second (off by default) and **fade in/out**.
+- **Self-installing exe:** `Driftime.exe /install [minutes]` and `/uninstall`; scripts are thin wrappers.
+- Scoop manifest, winget manifest (prepared), `scripts/sign.ps1` and `docs/SIGNING.md`.
+- `/st` self-test (fade in/out); `/ui` now covers user presets and system settings.
+
+### Removed
+- Wallpaper mode (`/w`), the "Driftime Wallpaper" scheduled task, "Restore my old wallpaper". `/install` removes the old task.
+
+### Fixed
+- The mouse-jitter threshold and quit handling are shared across all monitors.
+
 ## [1.0.0] - 2026-12-15
 
 First complete release.

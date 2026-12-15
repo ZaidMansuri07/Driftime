@@ -1,30 +1,28 @@
 # Troubleshooting
 
 **The screensaver never starts.**
-- Check the idle time: `.\scripts\set-idle-minutes.ps1`.
-- If the display-off or sleep timer is shorter than the screensaver time, the screen turns off first. Raise those in Settings → System → Power.
-- Media playing or a video call can keep Windows from going idle.
-- Test it directly: `%USERPROFILE%\Driftime\Driftime.exe /s`.
+- Check the wait time: `.\scripts\set-idle-minutes.ps1`.
+- If the display-off or sleep timer is shorter, the screen turns off first. Raise those in Settings → System → Power.
+- Playing media or a video call can keep Windows from going idle.
+- Test directly: `%USERPROFILE%\Driftime\Driftime.exe /s`.
 
-**The wallpaper isn't updating.**
-- Open Task Scheduler → `Driftime Wallpaper`: it should be *Ready* with a 1-minute repeat. Re-run `.\scripts\install.ps1` to recreate it.
-- Settings → Personalization → Background must be set to *Picture* (not Slideshow/Spotlight). Driftime sets a picture itself, but a policy or theme sync can override it.
-- Run `Driftime.exe /w` by hand and watch the desktop.
-
-**I want my old wallpaper back.**
-Open **Driftime** → *Restore my old wallpaper* (temporary: the minute task will replace it again), or run `.\scripts\uninstall.ps1` (permanent).
+**It exits right away when I start it.**
+Mouse movement over 12 px, a click or a key exits it. Don't touch the mouse for a second after starting.
 
 **The "6" (or the top numbers) are cut off / the clock is too big.**
-Lower *Overall size* on the Size tab. The default (112 %) fits 1080p with the taskbar visible; other screen shapes may want a different value.
+Lower *Overall size* on the Size tab. The default fits 1080p with the taskbar visible.
 
 **The numbers use the wrong font.**
-Default is *Ink Free* (ships with Windows 10/11). If it's missing, Segoe Print is used. Pick any installed font on the Numbers tab.
+Default is *Ink Free* (ships with Windows 10/11); Segoe Print is the fallback. Pick any font on the Numbers tab.
 
-**The lock screen / sign-in screen has no clock.**
-Windows only allows a still picture there. Set `%USERPROFILE%\Driftime\wallA.png` as your lock screen picture manually if you like.
+**There's still a "Driftime Wallpaper" task or a Driftime wallpaper from v1.0.**
+Run `Driftime.exe /install` (it removes the task). The wallpaper itself is not changed back automatically: choose your wallpaper in Settings → Personalization → Background.
 
-**Windows SmartScreen warns about the exe.**
-The exe is unsigned and built locally. Build it yourself with `scripts\build.ps1` from the source in this folder.
+**The lock / sign-in screen has no clock.**
+Windows only allows a still picture there.
+
+**SmartScreen warns about the exe.**
+It is unsigned: see [SIGNING.md](SIGNING.md), or build it yourself with `scripts\build.ps1`.
 
 **Where are my settings?**
-`%USERPROFILE%\Driftime\config.ini`. Delete it to return to defaults.
+`%USERPROFILE%\Driftime\config.ini` and `presets.ini`. Delete them to return to defaults.

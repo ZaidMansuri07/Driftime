@@ -1,0 +1,22 @@
+﻿PackageIdentifier: ZaidMansuri07.Driftime
+PackageVersion: 1.1.0
+PackageLocale: en-US
+Publisher: ZaidMansuri07
+PackageName: Driftime
+PackageUrl: https://github.com/ZaidMansuri07/Driftime
+License: MIT
+LicenseUrl: https://github.com/ZaidMansuri07/Driftime/blob/main/LICENSE
+ShortDescription: A hand-drawn, marker-style analog clock screensaver with floating numbers.
+Tags:
+- clock
+- screensaver
+- customization
+ManifestType: singleton
+ManifestVersion: 1.6.0
+InstallerType: portable
+Commands:
+- Driftime
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/ZaidMansuri07/Driftime/releases/download/v1.1.0/Driftime.exe
+  InstallerSha256: REPLACE_WITH_SHA256_OF_RELEASE_ASSET

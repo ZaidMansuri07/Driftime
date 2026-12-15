@@ -1,64 +1,64 @@
 # Settings reference
 
-Settings are stored in `config.ini` (plain `key=value`) next to the exe, i.e. `%USERPROFILE%\Driftime\config.ini`. You normally edit them through the settings window; the key names are listed for reference. Colours are `RRGGBB` hex.
+Settings are stored in `config.ini` (`key=value`) next to the exe, i.e. `%USERPROFILE%\Driftime\config.ini`; your own presets are in `presets.ini` beside it. Colours are `RRGGBB` hex.
 
 ## Presets
 
 | Preset | Look |
 |---|---|
 | Default | Dark teal stage, white numbers, fat hour hand, Ink Free font |
-| Midnight | Deep blue, pale-blue numbers, spear needles, blue second hand |
-| Warm Stage | Amber light, cream numbers, arrow needles, orange second hand |
+| Midnight | Deep blue, pale-blue numbers, spear needles |
+| Warm Stage | Amber light, cream numbers, arrow needles |
 | Neon | Purple glow, cyan numbers, magenta needles, faster floating |
 | Chalkboard | Green board, chalk-white, slow floating |
-| Paper | Light paper background, black serif numbers, red second hand, no floating |
+| Paper | Light paper background, black serif numbers, no floating |
 | Still | Default look with floating turned off |
-| Pure Black | `#000000` background, glow off (good for OLED / very dark rooms) |
+| Pure Black | `#000000` background, glow off |
 
-Changing any control switches the preset label to **Custom**.
+Changing any look control switches the label to **Custom**. **Save as...** makes your own preset. Presets never change the System/Extras-sound/fade/idle settings below.
 
 ## Numbers
 
 | Setting (key) | Range | Meaning |
 |---|---|---|
-| Font style (`Font`) | any installed font | Default `Ink Free`; falls back to Segoe Print |
-| Bold (`Bold`) | on/off | Bold weight if the font has one |
-| Glow around numbers (`NumGlow`) | on/off | Soft halo around each number |
-| Number size (`NumSize`) | 40-220 % | Size of all numbers |
+| Font style (`Font`) | installed fonts | Default `Ink Free` |
+| Bold (`Bold`) | on/off | |
+| Glow around numbers (`NumGlow`) | on/off | |
+| Number size (`NumSize`) | 40-220 % | |
 | Number color (`NumColor`) | colour | |
-| Floating speed (`FloatSpeed`) | 0-500 % | 0 = numbers stand still (screensaver only) |
-| Floating distance (`FloatAmount`) | 0-400 % | How far numbers drift (screensaver only) |
+| Floating speed (`FloatSpeed`) | 0-500 % | 0 = still |
+| Floating distance (`FloatAmount`) | 0-400 % | |
 
 ## Light
 
 | Setting | Range | Meaning |
 |---|---|---|
-| Background light on (`LightOn`) | on/off | The soft glow behind the clock |
-| Light color (`LightColor`) | colour | Glow centre colour |
-| Wall color (`BgColor`) | colour | Background; `000000` = pure black |
-| Light size (`LightSize`) | 20-300 % | Glow radius |
+| Background light on (`LightOn`) | on/off | |
+| Light color from (`LightMode`) | Fixed / Windows accent / Time of day | Accent follows your Windows colour; Time of day drifts warm at dawn and dusk, cool at midday and night |
+| Light color (`LightColor`) | colour | Used by Fixed |
+| Wall color (`BgColor`) | colour | `000000` = pure black |
+| Light size (`LightSize`) | 20-300 % | |
 
 ## Size
 
-| Setting | Range | Meaning |
-|---|---|---|
-| Overall size (`ClockSize`) | 30-220 % | Default 112 |
-| Width (`ClockW`) | 30-250 % | Horizontal stretch, default 125 |
-| Height (`ClockH`) | 30-250 % | Vertical stretch, default 100 |
+`ClockSize` 30-220 % (default 112), `ClockW` 30-250 % (125), `ClockH` 30-250 % (100).
 
 ## Needles
 
-Each of hour (`H`), minute (`M`) and second (`S`) has its own **style** (`Bar`, `Taper`, `Spear`, `Arrow`, `Line`), **length** (% of the clock radius), **width** (thousandths of the clock height) and **colour**.
+Hour (`H`), minute (`M`), second (`S`) each have a **style** (`Bar`, `Taper`, `Spear`, `Arrow`, `Line`), **length**, **width** and **colour** (`HStyle`, `HLen`, `HWid`, `HColor`, and so on). Defaults: hour Bar 58/36, minute Taper 80/14, second Line 92/4. `SOn` shows or hides the second hand. `Hub` is `Blob`, `Dot` or `None`.
 
-| Hand | Default style | Length | Width |
-|---|---|---|---|
-| Hour | Bar | 58 | 36 |
-| Minute | Taper | 80 | 14 |
-| Second | Line | 92 | 4 |
+## Extras
 
-- **Show seconds** (`SOn`) turns the second hand off (it only appears in the screensaver anyway).
-- **Hub** (`Hub`): `Blob` (big centre cap), `Dot`, or `None`.
+| Setting | Meaning |
+|---|---|
+| Show date (`ShowDate`) | Off / Top left / Top right / Bottom left / Bottom right (e.g. "Tue 15") |
+| `DateSize`, `DateColor` | Date size (40-250 %) and colour |
+| Soft tick (`SoundOn`, `SoundVol`) | A quiet click every second (primary monitor); off by default |
+| Fade (`Fade`) | Fade in (0.9 s) and out (0.45 s) |
 
-## Internal keys
+## System
 
-`Preset` (last chosen preset name) and `OrigWall` (the path of your original wallpaper, recorded the first time Driftime replaced it, used by "Restore my old wallpaper" and `uninstall.ps1`). Don't delete `OrigWall` if you want to be able to restore.
+| Setting | Meaning |
+|---|---|
+| Idle minutes (`IdleMin`) | Windows' screensaver wait time, 1-30. Applied on Save. Read from Windows each time the window opens |
+| `Preset` | Name of the last chosen preset |
