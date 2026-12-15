@@ -11,12 +11,22 @@ A hand-drawn, marker-style analog clock for Windows. Twelve chunky numbers drift
 
 ## Quick start
 
-Requirements: Windows 10/11, nothing else (it builds with the C# compiler that ships with Windows).
+Requirements: Windows 10/11, nothing else.
+
+**Option A - download the exe** (fastest): get **[Driftime.exe from the latest release](https://github.com/ZaidMansuri07/Driftime/releases/latest)** (the exe is on the Releases page, not in the file list above), download or clone this repo for the scripts, then:
+
+```powershell
+.\scripts\install.ps1 -Exe "$HOME\Downloads\Driftime.exe"
+```
+
+**Option B - build it yourself** (uses the C# compiler that ships with Windows, nothing to install):
 
 ```powershell
 .\scripts\build.ps1      # builds dist\Driftime.exe
 .\scripts\install.ps1    # installs for the current user (no admin needed)
 ```
+
+The exe is unsigned, so Windows SmartScreen may warn on Option A. Option B avoids that. The release page lists the file's SHA-256 so you can check it.
 
 That's it. Afterwards you only open **Driftime** from the Start menu when you want to change something.
 

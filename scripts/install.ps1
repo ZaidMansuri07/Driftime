@@ -1,13 +1,14 @@
 <#
 .SYNOPSIS  Installs Driftime for the current user (no admin needed). Safe to re-run; re-running also updates it.
+.PARAMETER Exe          Path to a downloaded Driftime.exe (default: dist\Driftime.exe from a local build).
 .PARAMETER IdleMinutes  Minutes of no keyboard/mouse use before the screensaver starts. Default 5.
                         If a screensaver timeout is already set, it is kept unless you pass this explicitly.
 #>
-param([int]$IdleMinutes = 0)
+param([int]$IdleMinutes = 0, [string]$Exe = "")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$src  = "$root\dist\Driftime.exe"
-if (-not (Test-Path $src)) { throw "dist\Driftime.exe not found - run scripts\build.ps1 first." }
+$src  = if ($Exe) { $Exe } else { "$root\dist\Driftime.exe" }
+if (-not (Test-Path $src)) { throw "Driftime.exe not found at $src - download it from the Releases page, or run scripts\build.ps1." }
 $dir  = Join-Path $env:USERPROFILE 'Driftime'
 New-Item -ItemType Directory -Force $dir | Out-Null
 Get-Process Driftime -ErrorAction SilentlyContinue | Stop-Process -Force
