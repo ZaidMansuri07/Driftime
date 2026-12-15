@@ -62,3 +62,31 @@ Hour (`H`), minute (`M`), second (`S`) each have a **style** (`Bar`, `Taper`, `S
 |---|---|
 | Idle minutes (`IdleMin`) | Windows' screensaver wait time, 1-30. Applied on Save. Read from Windows each time the window opens |
 | `Preset` | Name of the last chosen preset |
+## Lyrics
+
+| Setting (key) | Meaning |
+|---|---|
+| When music plays, show (`SaverMode`) | `Lyrics view` or `Clock` (screensaver only) |
+| Lyrics, Album cover, Title and artist, Written by, Producer and year, Progress bar (`LShowLyrics`, `LShowCover`, `LShowTitle`, `LShowWriter`, `LShowOther`, `LShowBar`) | Show or hide each part |
+| Lyrics side (`LSide`) | Left / Right / Center |
+| Lyrics size (`LSize`) | 20-80 |
+| Timing (`LOffset`) | -3000 to 3000 ms; positive = lyrics later |
+| Motif (`Motif`) | Auto, petals, rain, stars, embers, snow, dust, none |
+| Colors from (`LColors`), Own color (`LAccent`) | Cover (default) or your own colour |
+| Look up lyrics and credits (`Online`) | Off = cached songs only |
+
+## Widget
+
+| Setting (key) | Meaning |
+|---|---|
+| Show the widget (`WidgetOn`) | Starts or stops the widget |
+| Start with Windows (`WidgetStart`) | Adds or removes the startup entry |
+| Hide when nothing plays (`WidgetAuto`) | |
+| Size (`WidgetSize`), Opacity (`WidgetOpacity`) | Small / Medium / Large; 30-100 |
+| Lock position (`WidgetLock`); `WidgetX`, `WidgetY` | Position is saved when you drop the widget |
+
+The widget uses the Show settings from the Lyrics tab. Look settings (Show, side, size, motif, colours) are part of presets; Lyrics mode, timing, online, widget and system settings are not.
+
+## System
+
+`UseSaver` (the "Use Driftime as my screensaver" tick) switches the screensaver on or off in Windows without uninstalling.

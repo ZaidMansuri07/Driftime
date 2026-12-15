@@ -35,9 +35,20 @@ jobs:
           $r
           foreach ($need in 'preset Neon -> NumColor=5FF6FF', 'preset label=Custom', 'H=Spear M=Arrow S=Bar', 'NumGlow=0 SOn=0', 'Font=Georgia',
                             'user preset saved -> in list=True', 'user preset reloaded -> ShowDate=Top right LightMode=Time of day Font=Georgia NumSize=150',
-                            'user preset deleted -> in list=False', 'SoundOn=1 SoundVol=55 IdleMin=7', 'preset Default restores -> NumSize=100') {
+                            'user preset deleted -> in list=False', 'SoundOn=1 SoundVol=55 IdleMin=7', 'preset Default restores -> NumSize=100',
+                            'lyrics keys -> LShowCover=0', 'widget/system keys survive a preset -> WidgetOn=1 WidgetSize=Large') {
             if ($r -notmatch [regex]::Escape($need)) { throw "UI self-test failed: expected '$need'" }
           }
+
+      - name: Self-test - lyrics view and widget (demo songs)
+        shell: pwsh
+        run: |
+          Start-Process ./dist/Driftime.exe -ArgumentList '/lt', "$PWD/lyrics.png" -Wait
+          $r = Get-Content lyrics.png.txt -Raw; $r
+          foreach ($need in 'lrc parse -> 3 lines', 'motif demo (petals/garden lyrics) -> petals', 'motif rain lyrics -> rain', 'motif plain -> dust', 'tiles=12') {
+            if ($r -notmatch [regex]::Escape($need)) { throw "lyrics self-test failed: expected '$need'" }
+          }
+          if ((Get-Item lyrics.png).Length -lt 100000) { throw 'lyrics sheet too small' }
 
       - name: Self-test - screensaver fades in and out
         shell: pwsh
@@ -53,6 +64,7 @@ jobs:
           path: |
             dist/Driftime.exe
             sheet.png
+            lyrics.png
             ui_tab0.png
             ui_tab3.png
       - name: Attach the exe to the GitHub release (version tags only)

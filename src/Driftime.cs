@@ -23,7 +23,7 @@ using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-static class App { public const string Version = "1.1.0"; }
+static class App { public const string Version = "1.2.0"; }
 
 // ---------------------------------------------------------------- registry helpers
 static class Sys
@@ -47,8 +47,23 @@ static class Sys
         using (var k = Registry.CurrentUser.OpenSubKey(Desk, true))
         {
             k.SetValue("ScreenSaveTimeOut", (Math.Max(1, m) * 60).ToString(), RegistryValueKind.String);
-            k.SetValue("ScreenSaveActive", "1", RegistryValueKind.String);
         }
+    }
+    public static bool UseSaver()
+    {
+        try { using (var k = Registry.CurrentUser.OpenSubKey(Desk)) { string e = k.GetValue("SCRNSAVE.EXE") as string, a = k.GetValue("ScreenSaveActive") as string; return e != null && e.IndexOf("Driftime", StringComparison.OrdinalIgnoreCase) >= 0 && a == "1"; } } catch { return false; }
+    }
+    public static void SetUseSaver(bool on)
+    {
+        try
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(Desk, true))
+            {
+                if (on) { string scr = Path.Combine(Installer.Dir, "Driftime.scr"); if (!File.Exists(scr)) return; k.SetValue("SCRNSAVE.EXE", scr, RegistryValueKind.String); k.SetValue("ScreenSaveActive", "1", RegistryValueKind.String); }
+                else { string e = k.GetValue("SCRNSAVE.EXE") as string; if (e != null && e.IndexOf("Driftime", StringComparison.OrdinalIgnoreCase) >= 0) k.SetValue("ScreenSaveActive", "0", RegistryValueKind.String); }
+            }
+        }
+        catch { }
     }
     public static Color Accent()
     {
@@ -74,7 +89,7 @@ class Config
     public Dictionary<string, string> V = new Dictionary<string, string>();
 
     // not part of a "look": presets never overwrite these
-    public static readonly string[] SystemKeys = { "Preset", "SoundOn", "SoundVol", "Fade", "IdleMin" };
+    public static readonly string[] SystemKeys = { "Preset", "SoundOn", "SoundVol", "Fade", "IdleMin", "UseSaver", "SaverMode", "Online", "LOffset", "WidgetOn", "WidgetStart", "WidgetAuto", "WidgetSize", "WidgetOpacity", "WidgetX", "WidgetY", "WidgetLock" };
     static readonly string[][] Defaults = {
         new[]{"Font","Ink Free"}, new[]{"Bold","1"}, new[]{"NumSize","100"}, new[]{"NumColor","E9EEEE"}, new[]{"NumGlow","1"},
         new[]{"BgColor","071416"}, new[]{"LightColor","224648"}, new[]{"LightSize","110"}, new[]{"LightOn","1"}, new[]{"LightMode","Fixed"},
@@ -85,7 +100,11 @@ class Config
         new[]{"SOn","1"}, new[]{"SStyle","Line"}, new[]{"SLen","92"}, new[]{"SWid","4"}, new[]{"SColor","E9EEEE"},
         new[]{"Hub","Blob"},
         new[]{"ShowDate","Off"}, new[]{"DateSize","100"}, new[]{"DateColor","E9EEEE"},
-        new[]{"SoundOn","0"}, new[]{"SoundVol","30"}, new[]{"Fade","1"}, new[]{"IdleMin","5"}, new[]{"Preset","Default"}
+        new[]{"SoundOn","0"}, new[]{"SoundVol","30"}, new[]{"Fade","1"}, new[]{"IdleMin","5"}, new[]{"Preset","Default"},
+        new[]{"UseSaver","1"}, new[]{"SaverMode","Lyrics view"}, new[]{"Online","1"}, new[]{"LOffset","0"},
+        new[]{"LShowLyrics","1"}, new[]{"LShowCover","1"}, new[]{"LShowTitle","1"}, new[]{"LShowWriter","1"}, new[]{"LShowOther","1"}, new[]{"LShowBar","1"},
+        new[]{"LSide","Left"}, new[]{"LSize","46"}, new[]{"Motif","Auto"}, new[]{"LColors","Cover"}, new[]{"LAccent","FF9A5A"},
+        new[]{"WidgetOn","0"}, new[]{"WidgetStart","0"}, new[]{"WidgetAuto","1"}, new[]{"WidgetSize","Medium"}, new[]{"WidgetOpacity","92"}, new[]{"WidgetX","-1"}, new[]{"WidgetY","-1"}, new[]{"WidgetLock","0"}
     };
     public static readonly string[] PresetNames = { "Default", "Midnight", "Warm Stage", "Neon", "Chalkboard", "Paper", "Still", "Pure Black" };
     public Config() { foreach (var d in Defaults) V[d[0]] = d[1]; }
@@ -119,6 +138,7 @@ class Config
         var c = new Config();
         try { foreach (var line in File.ReadAllLines(File_)) { int i = line.IndexOf('='); if (i > 0) { string k = line.Substring(0, i).Trim(); if (c.V.ContainsKey(k)) c.V[k] = line.Substring(i + 1).Trim(); } } } catch { }
         c.V["IdleMin"] = Sys.GetIdleMinutes().ToString();      // Windows is the source of truth for the idle time
+        c.V["UseSaver"] = Sys.UseSaver() ? "1" : "0";
         return c;
     }
     public void Save() { var sb = new StringBuilder(); foreach (var kv in V) sb.AppendLine(kv.Key + "=" + kv.Value); File.WriteAllText(File_, sb.ToString()); }
@@ -234,7 +254,7 @@ class Renderer
     GraphicsPath[] paths = new GraphicsPath[12];
     string cacheKey = "";
 
-    static string FamName(Config c)
+    public static string FamName(Config c)
     {
         foreach (var f in FontFamily.Families) if (f.Name == c.S("Font")) return f.Name;
         return "Segoe Print";
@@ -359,13 +379,14 @@ class Saver : Form
 {
     public static bool Quitting, IgnoreInput; static DateTime quitAt; static int lastSec = -1;
     Config c; Renderer r = new Renderer(); Timer t = new Timer { Interval = 40 };
-    DateTime start; Point? first; bool primary; SoundPlayer snd; bool done;
+    DateTime start; Point? first; bool primary; SoundPlayer snd; bool done, autoMode; LyricsRenderer lr = new LyricsRenderer(); Stopwatch sw = Stopwatch.StartNew(); double lastT;
+    bool LyricsNow() { if (!autoMode) return false; var s = Hub.Current; return s != null && s.T.Playing; }
 
     public static void RequestQuit() { if (!Quitting) { Quitting = true; quitAt = DateTime.Now; } }
 
     public Saver(Screen s, bool primary, Config cfg, DateTime start)
     {
-        this.c = cfg; this.primary = primary; this.start = start;
+        this.c = cfg; this.primary = primary; this.start = start; autoMode = cfg.S("SaverMode") != "Clock";
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; Bounds = s.Bounds; TopMost = true;
         DoubleBuffered = true; BackColor = Color.Black; ShowInTaskbar = false;
         if (c.B("Fade")) Opacity = 0;
@@ -387,16 +408,22 @@ class Saver : Form
             Opacity = Math.Max(0.0, Math.Min(1.0, o));
         }
         else if (Quitting) { done = true; Close(); return; }
-        if (snd != null && !Quitting) { int sec = DateTime.Now.Second; if (sec != lastSec) { lastSec = sec; try { snd.Play(); } catch { } } }
+        if (snd != null && !Quitting && !LyricsNow()) { int sec = DateTime.Now.Second; if (sec != lastSec) { lastSec = sec; try { snd.Play(); } catch { } } }
         Invalidate();
     }
     protected override void OnPaintBackground(PaintEventArgs e) { }
-    protected override void OnPaint(PaintEventArgs e) { r.Draw(e.Graphics, ClientSize.Width, ClientSize.Height, c, (DateTime.Now - start).TotalSeconds, DateTime.Now, true); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        double now = sw.Elapsed.TotalSeconds, dt = Math.Min(.2, now - lastT); lastT = now;
+        if (LyricsNow()) lr.Draw(e.Graphics, ClientSize.Width, ClientSize.Height, c, Hub.Current, dt);
+        else r.Draw(e.Graphics, ClientSize.Width, ClientSize.Height, c, (DateTime.Now - start).TotalSeconds, DateTime.Now, true);
+    }
 
     public static List<Saver> CreateAll()
     {
         Quitting = false; lastSec = -1;
         var c = Config.Load(); var start = DateTime.Now; var l = new List<Saver>();
+        if (c.S("SaverMode") != "Clock") { try { Hub.PollOnce(); } catch { } Hub.Start(); }
         foreach (var s in Screen.AllScreens) l.Add(new Saver(s, s.Primary, c, start));
         return l;
     }
@@ -405,6 +432,28 @@ class MultiContext : ApplicationContext
 {
     int n;
     public MultiContext(List<Saver> forms) { n = forms.Count; foreach (var f in forms) { f.FormClosed += (o, e) => { if (--n == 0) ExitThread(); }; f.Show(); } }
+}
+
+// ---------------------------------------------------------------- start / stop the widget process
+static class WidgetCtl
+{
+    public static void Apply(Config c)
+    {
+        bool on = c.B("WidgetOn"), running = Widget.IsRunning();
+        if (on && !running) { try { Process.Start(Application.ExecutablePath, "/widget"); } catch { } }
+        else if (on) Widget.Signal(Widget.ReloadEvent);
+        else if (running) Widget.Signal(Widget.QuitEvent);
+        SetStartup(c.B("WidgetStart"), Application.ExecutablePath);
+    }
+    public static void SetStartup(bool on, string exe)
+    {
+        try
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+            { if (on) k.SetValue("Driftime Widget", "\"" + exe + "\" /widget"); else k.DeleteValue("Driftime Widget", false); }
+        }
+        catch { }
+    }
 }
 
 // ---------------------------------------------------------------- install / uninstall (the exe installs itself)
@@ -423,13 +472,20 @@ static class Installer
     {
         try { var p = Process.Start(new ProcessStartInfo("schtasks.exe", "/Delete /TN \"Driftime Wallpaper\" /F") { CreateNoWindow = true, UseShellExecute = false }); p.WaitForExit(5000); } catch { }
     }
-    public static int Install(int idleMinutes)
+    static void PatchIni(string path, params string[] kv)
+    {
+        var d = new Dictionary<string, string>(); var order = new List<string>();
+        try { foreach (var ln in File.ReadAllLines(path)) { int i = ln.IndexOf('='); if (i > 0) { string k = ln.Substring(0, i).Trim(); if (!d.ContainsKey(k)) order.Add(k); d[k] = ln.Substring(i + 1).Trim(); } } } catch { }
+        for (int i = 0; i + 1 < kv.Length; i += 2) { if (!d.ContainsKey(kv[i])) order.Add(kv[i]); d[kv[i]] = kv[i + 1]; }
+        var sb = new StringBuilder(); foreach (var k in order) sb.AppendLine(k + "=" + d[k]); File.WriteAllText(path, sb.ToString());
+    }
+    public static int Install(int idleMinutes, bool saver, bool widget)
     {
         string exe = Application.ExecutablePath, dir = Dir, target = Path.Combine(dir, "Driftime.exe"), scr = Path.Combine(dir, "Driftime.scr");
         Directory.CreateDirectory(dir); KillOthers(); RemoveLegacyTask();
         if (!string.Equals(Path.GetFullPath(exe), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) File.Copy(exe, target, true);
         File.Copy(target, scr, true);                       // screensavers must use the .scr extension
-        using (var k = Registry.CurrentUser.OpenSubKey(Desk, true))
+        if (saver) using (var k = Registry.CurrentUser.OpenSubKey(Desk, true))
         {
             k.SetValue("SCRNSAVE.EXE", scr, RegistryValueKind.String);
             k.SetValue("ScreenSaveActive", "1", RegistryValueKind.String);
@@ -447,12 +503,17 @@ static class Installer
             lt.InvokeMember("Save", BindingFlags.InvokeMethod, null, l, null);
         }
         catch { }
-        Console_("Installed to " + dir + " - screensaver after " + Sys.GetIdleMinutes() + " min idle.");
+        string ini = Path.Combine(dir, "config.ini");
+        if (widget) { try { PatchIni(ini, "WidgetOn", "1", "WidgetStart", "1"); } catch { } }
+        if (!saver) { try { PatchIni(ini, "UseSaver", "0"); } catch { } }
+        bool wOn = false; try { foreach (var ln in File.ReadAllLines(ini)) if (ln.Trim() == "WidgetOn=1") wOn = true; } catch { }
+        if (wOn) { WidgetCtl.SetStartup(true, target); try { Process.Start(target, "/widget"); } catch { } }
+        Console_("Installed to " + dir + (saver ? " - screensaver after " + Sys.GetIdleMinutes() + " min idle." : ".") + (wOn ? " Widget started." : ""));
         return 0;
     }
     public static int Uninstall(bool keepFiles)
     {
-        KillOthers(); RemoveLegacyTask();
+        Widget.Signal(Widget.QuitEvent); KillOthers(); RemoveLegacyTask(); WidgetCtl.SetStartup(false, null);
         try { using (var k = Registry.CurrentUser.OpenSubKey(Desk, true)) { string cur = k.GetValue("SCRNSAVE.EXE") as string; if (cur != null && cur.StartsWith(Dir, StringComparison.OrdinalIgnoreCase)) k.DeleteValue("SCRNSAVE.EXE", false); } } catch { }
         try { File.Delete(Lnk); } catch { }
         if (!keepFiles && Directory.Exists(Dir))
@@ -476,7 +537,7 @@ class Settings : Form
     static readonly string[] Corners = { "Off", "Top left", "Top right", "Bottom left", "Bottom right" };
 
     public Config c = Config.Load(); Renderer r = new Renderer(); Panel preview; Timer t = new Timer { Interval = 40 };
-    DateTime start = DateTime.Now; bool loading;
+    DateTime start = DateTime.Now, lastPaint = DateTime.Now; bool loading; int previewMode; LyricsRenderer lrP = new LyricsRenderer(), lrW = new LyricsRenderer(); Song demo = Hub.Demo();
     ComboBox presetBox; Button delBtn; Label status; List<Action> pullers = new List<Action>();
     List<FlowLayoutPanel> pages = new List<FlowLayoutPanel>(); List<Button> tabBtns = new List<Button>();
     public Dictionary<string, Control> Map = new Dictionary<string, Control>();
@@ -489,9 +550,22 @@ class Settings : Form
 
         preview = new Panel { Dock = DockStyle.Fill, BackColor = Color.Black };
         typeof(Panel).GetProperty("DoubleBuffered", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(preview, true, null);
-        preview.Paint += (s, e) => r.Draw(e.Graphics, preview.Width, preview.Height, c, (DateTime.Now - start).TotalSeconds, DateTime.Now, true);
+        preview.Paint += (s, e) =>
+        {
+            double dt = Math.Min(.2, (DateTime.Now - lastPaint).TotalSeconds); lastPaint = DateTime.Now;
+            if (previewMode == 0) { r.Draw(e.Graphics, preview.Width, preview.Height, c, (DateTime.Now - start).TotalSeconds, DateTime.Now, true); return; }
+            Song sg = Environment.GetEnvironmentVariable("DRIFTIME_DEMO") == "1" ? null : Hub.Current; bool real = sg != null; if (!real) sg = demo;
+            if (previewMode == 1) lrP.Draw(e.Graphics, preview.Width, preview.Height, c, sg, dt);
+            else
+            {
+                var g = e.Graphics; using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(preview.ClientRectangle, Color.FromArgb(96, 112, 140), Color.FromArgb(200, 210, 226), 45f)) g.FillRectangle(b, preview.ClientRectangle);
+                Size ws = Widget.SizeFor(c.S("WidgetSize")); var st = g.Save(); g.TranslateTransform((preview.Width - ws.Width) / 2, (preview.Height - ws.Height) / 2);
+                lrW.DrawWidget(g, ws.Width, ws.Height, c, sg, dt); g.Restore(st);
+            }
+            if (!real) using (var f = new Font("Segoe UI", 10f)) using (var b = new SolidBrush(Color.FromArgb(190, 255, 255, 255))) e.Graphics.DrawString("Preview with a demo song (nothing is playing). Real songs show here when music plays.", f, b, 12, preview.Height - 28);
+        };
 
-        var right = new Panel { Dock = DockStyle.Right, Width = 540, BackColor = PanelC, Padding = new Padding(14, 10, 14, 10) };
+        var right = new Panel { Dock = DockStyle.Right, Width = 600, BackColor = PanelC, Padding = new Padding(14, 10, 14, 10) };
         var content = new Panel { Dock = DockStyle.Fill };
         var footer = new Panel { Dock = DockStyle.Bottom, Height = 120 };
         var tabs = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 6, 0, 0) };
@@ -506,11 +580,11 @@ class Settings : Form
         Btn_(header, "Save as...", 285, 49, 100, false, () => SavePresetDialog());
         delBtn = Btn_(header, "Delete", 391, 49, 80, false, () => DeletePreset());
 
-        string[] names = { "Numbers", "Light", "Size", "Needles", "Extras", "System" };
+        string[] names = { "Numbers", "Light", "Size", "Needles", "Extras", "Lyrics", "Widget", "System" };
         for (int i = 0; i < names.Length; i++)
         {
             int idx = i;
-            var b = new Button { Text = names[i], Width = 80, Height = 32, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 4, 0) };
+            var b = new Button { Text = names[i], Width = 68, Height = 32, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 2, 0), Font = new Font("Segoe UI", 8.75f) };
             b.FlatAppearance.BorderSize = 0; b.Click += (s, e) => SelectTab(idx); tabs.Controls.Add(b); tabBtns.Add(b);
             var pg = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Visible = false, Padding = new Padding(0, 8, 0, 0) };
             content.Controls.Add(pg); pages.Add(pg);
@@ -536,7 +610,20 @@ class Settings : Form
         Sub("Sound"); Toggle("Soft tick every second", "SoundOn"); Slider("Tick volume", "SoundVol", 5, 100);
         Sub("Fade"); Toggle("Fade in and out", "Fade");
         cur = pages[5];
-        Sub("When does it start?"); Slider("Minutes with no keyboard or mouse", "IdleMin", 1, 30);
+        Pick("When music plays, show", "SaverMode", new[] { "Lyrics view", "Clock" });
+        Note("Screensaver only. With no music playing you always get the clock. The same lyrics view feeds the widget.");
+        Sub("Show"); Toggle("Lyrics", "LShowLyrics"); Toggle("Album cover", "LShowCover"); Toggle("Title and artist", "LShowTitle"); Toggle("Written by", "LShowWriter"); Toggle("Producer and year", "LShowOther"); Toggle("Progress bar", "LShowBar");
+        Sub("Layout"); Pick("Lyrics side", "LSide", new[] { "Left", "Right", "Center" }); Slider("Lyrics size", "LSize", 20, 80); Slider("Timing (ms, + = later)", "LOffset", -3000, 3000);
+        Sub("Theme"); Pick("Motif", "Motif", new[] { "Auto", "petals", "rain", "stars", "embers", "snow", "dust", "none" }); Pick("Colors from", "LColors", new[] { "Cover", "Own" }); Colour("Own color", "LAccent");
+        Note("Auto picks falling petals, rain, stars, embers or snow from the song title and lyrics, and colours from the album cover.");
+        Sub("Online lookups"); Toggle("Look up lyrics and credits", "Online");
+        Note("Sends only the artist, title and length to lrclib.net (lyrics) and musicbrainz.org (credits), both free with no account. Results are cached next to the exe. Turn off to use cached lyrics only.");
+        cur = pages[6];
+        Toggle("Show the widget", "WidgetOn"); Toggle("Start with Windows", "WidgetStart"); Toggle("Hide when nothing plays", "WidgetAuto");
+        Pick("Size", "WidgetSize", new[] { "Small", "Medium", "Large" }); Slider("Opacity", "WidgetOpacity", 30, 100); Toggle("Lock position", "WidgetLock");
+        Note("A small always-on-top card with the cover, song and current lyric line. Drag it to move it; right-click for options. It uses the Show settings on the Lyrics tab. It is its own process (about 40 MB while it runs) and works without the screensaver.");
+        cur = pages[7];
+        Sub("Screensaver"); Toggle("Use Driftime as my screensaver", "UseSaver"); Slider("Minutes with no keyboard or mouse", "IdleMin", 1, 30);
         Note("This is Windows' own screensaver wait time. It is applied when you press Save. Keep your display-off and sleep timers (Settings > System > Power) longer than this, or the screen turns off first.");
 
         Btn_(footer, "Save", 0, 0, 120, true, () => { SaveAll(); status.Text = "Saved. The screensaver uses this the next time it starts."; });
@@ -551,8 +638,8 @@ class Settings : Form
         FormClosing += (s, e) => { try { SaveAll(); } catch { } };
     }
 
-    public void SaveAll() { c.Save(); Sys.SetIdleMinutes((int)c.D("IdleMin")); }
-    public void SelectTab(int i) { for (int k = 0; k < pages.Count; k++) { pages[k].Visible = k == i; tabBtns[k].BackColor = k == i ? Accent : Field; tabBtns[k].ForeColor = k == i ? Color.Black : Fg; } }
+    public void SaveAll() { c.Save(); Sys.SetIdleMinutes((int)c.D("IdleMin")); Sys.SetUseSaver(c.B("UseSaver")); WidgetCtl.Apply(c); }
+    public void SelectTab(int i) { previewMode = i == 5 ? 1 : i == 6 ? 2 : 0; if (previewMode != 0) { try { Hub.Start(); } catch { } } for (int k = 0; k < pages.Count; k++) { pages[k].Visible = k == i; tabBtns[k].BackColor = k == i ? Accent : Field; tabBtns[k].ForeColor = k == i ? Color.Black : Fg; } }
 
     void RefreshPresetBox()
     {
@@ -641,6 +728,7 @@ class Settings : Form
     public void SetColour(string key, Color col) { c.SetC(key, col); ((Button)Map[key]).BackColor = col; Changed(key); }
 
     // drives the UI like a user would; used by /ui
+    void ToggleCheck(string key, bool v) { ((CheckBox)Map[key]).Checked = v; Application.DoEvents(); }
     public string SelfTest(string pngPath)
     {
         var sb = new StringBuilder(); Show(); Application.DoEvents();
@@ -671,7 +759,11 @@ class Settings : Form
         sb.AppendLine("system keys survive a preset -> SoundOn=" + c.S("SoundOn") + " SoundVol=" + c.S("SoundVol") + " IdleMin=" + c.S("IdleMin") + " (preset=" + c.S("Preset") + ")");
         presetBox.SelectedItem = "Default"; Application.DoEvents();
         sb.AppendLine("preset Default restores -> NumSize=" + c.S("NumSize") + " NumGlow=" + c.S("NumGlow") + " SOn=" + c.S("SOn") + " Font=" + c.S("Font") + " sliderNumSize=" + ((TrackBar)Map["NumSize"]).Value);
-        for (int i = 0; i < 6; i++) { SelectTab(i); Application.DoEvents(); using (var bm = new Bitmap(Width, Height)) { DrawToBitmap(bm, new Rectangle(0, 0, Width, Height)); bm.Save(pngPath.Replace(".png", "_tab" + i + ".png")); } }
+        ToggleCheck("LShowCover", false); ToggleCheck("WidgetOn", true); ((ComboBox)Map["WidgetSize"]).SelectedItem = "Large"; Application.DoEvents();
+        sb.AppendLine("lyrics keys -> LShowCover=" + c.S("LShowCover") + " LSide=" + c.S("LSide") + " Motif=" + c.S("Motif") + " SaverMode=" + c.S("SaverMode") + " Online=" + c.S("Online") + " (preset=" + c.S("Preset") + ")");
+        presetBox.SelectedItem = "Neon"; Application.DoEvents();
+        sb.AppendLine("widget/system keys survive a preset -> WidgetOn=" + c.S("WidgetOn") + " WidgetSize=" + c.S("WidgetSize") + " SaverMode=" + c.S("SaverMode") + " LShowCover=" + c.S("LShowCover"));
+        for (int i = 0; i < pages.Count; i++) { SelectTab(i); Application.DoEvents(); using (var bm = new Bitmap(Width, Height)) { DrawToBitmap(bm, new Rectangle(0, 0, Width, Height)); bm.Save(pngPath.Replace(".png", "_tab" + i + ".png")); } }
         FormClosing -= null; try { File.Delete(Path.Combine(Config.Dir, "presets.ini")); } catch { }
         Hide(); return sb.ToString();
     }
@@ -687,7 +779,15 @@ static class Program
         Application.EnableVisualStyles();
         string a = args.Length > 0 ? args[0].ToLowerInvariant() : "/c";
         Installer.Quiet = Array.IndexOf(args, "/quiet") >= 0;
-        if (a == "/install") { int m; return Installer.Install(args.Length > 1 && int.TryParse(args[1], out m) ? m : 0); }
+        if (a == "/install")
+        {
+            int m = 0; bool saver = true, widget = false;
+            for (int i = 1; i < args.Length; i++) { string x = args[i].ToLowerInvariant(); int v; if (int.TryParse(x, out v)) m = v; else if (x == "/nosaver") saver = false; else if (x == "/widget") widget = true; }
+            return Installer.Install(m, saver, widget);
+        }
+        if (a == "/widget") { bool created; var mx = new System.Threading.Mutex(true, Widget.MutexName, out created); if (!created) return 0; Application.Run(new Widget()); GC.KeepAlive(mx); return 0; }
+        if (a == "/lt" && args.Length > 1) { LyricsSheet(args[1]); return 0; }
+        if (a == "/ls" && args.Length > 1) { LiveShot(args[1]); return 0; }
         if (a == "/uninstall") return Installer.Uninstall(args.Length > 1 && args[1].ToLowerInvariant() == "keep");
         if (a == "/t" && args.Length > 1) { ContactSheet(args[1]); return 0; }
         if (a == "/ui" && args.Length > 1) { var f = new Settings(); File.WriteAllText(args[1] + ".txt", f.SelfTest(args[1])); return 0; }
@@ -733,6 +833,71 @@ static class Program
         sb.AppendLine("tick sound: " + wav.Length + " bytes, header=" + Encoding.ASCII.GetString(wav, 0, 4) + "/" + Encoding.ASCII.GetString(wav, 8, 4));
         File.WriteAllText(outPath, sb.ToString());
     }
+    static Config LC(params string[] kv) { var c = Config.FromPreset("Default", null); for (int i = 0; i + 1 < kv.Length; i += 2) c.Set(kv[i], kv[i + 1]); return c; }
+    static Song DS(string motif, Color a, Color b, Color cc, double pos) { var s = Hub.Demo(); s.Motif = motif; s.A = a; s.B = b; s.C = cc; s.T.Stamp = DateTime.UtcNow.AddSeconds(-pos); return s; }
+
+    // contact sheet of the lyrics view and widget, plus checks of the parsing/theme logic (no network, no player needed)
+    static void LyricsSheet(string path)
+    {
+        var rep = new StringBuilder();
+        var lines = Lookup.ParseLrc("[00:01.50] hello there\n[00:03.00][00:10.25] again and again\n[01:02.5]  \n[bad] nope");
+        rep.AppendLine("lrc parse -> " + lines.Count + " lines; first=" + lines[0].T.ToString(CultureInfo.InvariantCulture) + " '" + lines[0].Text + "'; last=" + lines[2].T.ToString(CultureInfo.InvariantCulture));
+        var ms = Hub.Demo(); rep.AppendLine("motif demo (petals/garden lyrics) -> " + Lookup.MotifFor(ms));
+        var rain = new Song(); rain.T.Title = "Rain Rain"; rain.Lines = new List<Line> { new Line { T = 1, Text = "the storm and the rain and tears" } }; rep.AppendLine("motif rain lyrics -> " + Lookup.MotifFor(rain));
+        var plain = new Song(); plain.T.Title = "Hello"; plain.Lines = new List<Line> { new Line { T = 1, Text = "just words" } }; rep.AppendLine("motif plain -> " + Lookup.MotifFor(plain));
+        using (var bm = new Bitmap(60, 60)) { using (var g = Graphics.FromImage(bm)) g.Clear(Color.FromArgb(220, 40, 120)); var ps = new Song { Cover = bm }; Hub.Palette(ps); rep.AppendLine("palette from a pink cover -> A=#" + ps.A.R.ToString("X2") + ps.A.G.ToString("X2") + ps.A.B.ToString("X2") + " hue=" + ((int)ps.A.GetHue()) + " dark=#" + ps.C.R.ToString("X2") + ps.C.G.ToString("X2") + ps.C.B.ToString("X2")); }
+        var wp = new Song { Cover = null }; wp.T.Title = "x"; wp.T.Artist = "y"; Hub.Palette(wp); rep.AppendLine("palette without a cover -> ok");
+
+        var tiles = new List<KeyValuePair<string, Action<Graphics, int, int, LyricsRenderer>>>();
+        Func<string, Config, Song, bool, KeyValuePair<string, Action<Graphics, int, int, LyricsRenderer>>> T = (label, cfg, song, widget) =>
+            new KeyValuePair<string, Action<Graphics, int, int, LyricsRenderer>>(label, (g, w, h, r) => { for (int i = 0; i < 40; i++) { if (widget) r.DrawWidget(g, w, h, cfg, song, .1); else r.Draw(g, w, h, cfg, song, .1); } });
+        var pink = Color.FromArgb(232, 180, 200); var green = Color.FromArgb(138, 154, 106);
+        tiles.Add(T("petals, cover colours (demo)", LC(), DS("petals", pink, green, Color.FromArgb(42, 40, 34), 9), false));
+        tiles.Add(T("rain, blue", LC(), DS("rain", Color.FromArgb(95, 246, 255), Color.FromArgb(43, 89, 255), Color.FromArgb(10, 10, 46), 13), false));
+        tiles.Add(T("embers, warm, lyrics centre", LC("LSide", "Center"), DS("embers", Color.FromArgb(255, 154, 90), Color.FromArgb(194, 24, 92), Color.FromArgb(58, 15, 61), 18), false));
+        tiles.Add(T("stars, lyrics right, big text", LC("LSide", "Right", "LSize", "62"), DS("stars", Color.FromArgb(150, 170, 255), Color.FromArgb(90, 60, 200), Color.FromArgb(14, 12, 40), 5), false));
+        tiles.Add(T("only lyrics (everything else hidden)", LC("LShowCover", "0", "LShowTitle", "0", "LShowWriter", "0", "LShowOther", "0", "LShowBar", "0"), DS("snow", Color.FromArgb(200, 225, 255), Color.FromArgb(120, 150, 200), Color.FromArgb(20, 28, 40), 9), false));
+        tiles.Add(T("no lyrics (cover and credits only)", LC("LShowLyrics", "0"), DS("dust", pink, green, Color.FromArgb(42, 40, 34), 9), false));
+        tiles.Add(T("own colour", LC("LColors", "Own", "LAccent", "5FF6FF", "Motif", "stars"), DS("petals", pink, green, Color.FromArgb(42, 40, 34), 9), false));
+        var nol = DS("dust", pink, green, Color.FromArgb(42, 40, 34), 9); nol.Lines = null; nol.LyricsDone = true; tiles.Add(T("song without timed lyrics", LC(), nol, false));
+        tiles.Add(T("widget medium", LC(), DS("petals", pink, green, Color.FromArgb(42, 40, 34), 9), true));
+        tiles.Add(T("widget small, no cover", LC("LShowCover", "0"), DS("rain", Color.FromArgb(95, 246, 255), Color.FromArgb(43, 89, 255), Color.FromArgb(10, 10, 46), 13), true));
+        var paused = DS("embers", Color.FromArgb(255, 154, 90), Color.FromArgb(194, 24, 92), Color.FromArgb(58, 15, 61), 18); paused.T.Playing = false; paused.T.Pos = 18; paused.Loop = 0;
+        tiles.Add(T("widget, paused", LC(), paused, true));
+        tiles.Add(T("widget, nothing playing", LC(), null, true));
+        int tw = 640, th = 360, cols = 4, rows = (tiles.Count + cols - 1) / cols;
+        using (var sheet = new Bitmap(tw * cols, th * rows)) using (var g = Graphics.FromImage(sheet))
+        {
+            g.Clear(Color.FromArgb(60, 70, 90));
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                bool widget = tiles[i].Key.StartsWith("widget"); int w = widget ? (tiles[i].Key.Contains("small") ? 330 : 420) : tw, h = widget ? (tiles[i].Key.Contains("small") ? 104 : 132) : th;
+                using (var tile = new Bitmap(w, h)) using (var tg = Graphics.FromImage(tile))
+                {
+                    tg.Clear(widget ? Color.FromArgb(96, 112, 140) : Color.Black); tiles[i].Value(tg, w, h, new LyricsRenderer());
+                    g.DrawImage(tile, (i % cols) * tw + (tw - w) / 2, (i / cols) * th + (widget ? (th - h) / 2 : 0));
+                }
+                g.DrawString(tiles[i].Key, new Font("Segoe UI", 9f), Brushes.Yellow, (i % cols) * tw + 6, (i / cols) * th + 4);
+            }
+            sheet.Save(path);
+        }
+        rep.AppendLine("tiles=" + tiles.Count); File.WriteAllText(path + ".txt", rep.ToString());
+    }
+
+    // renders what is playing right now (needs a player; used by hand, not in CI)
+    static void LiveShot(string path)
+    {
+        var rep = new StringBuilder(); Hub.PollOnce(); var s = Hub.Current;
+        if (s == null) { File.WriteAllText(path + ".txt", "nothing is playing\n"); return; }
+        var sw = Stopwatch.StartNew(); while (sw.ElapsedMilliseconds < 20000 && !(s.LyricsDone && s.CreditsDone)) { System.Threading.Thread.Sleep(200); Hub.PollOnce(); s = Hub.Current ?? s; }
+        rep.AppendLine("playing=" + s.T.Playing + " title='" + s.T.Title + "' artist='" + s.T.Artist + "' album='" + s.T.Album + "' dur=" + s.T.Dur.ToString("0") + "s pos=" + s.PosNow().ToString("0.0") + "s");
+        rep.AppendLine("cover=" + (s.Cover != null) + " lyricsLines=" + (s.Lines == null ? 0 : s.Lines.Count) + " motif=" + s.Motif + " writers='" + s.Writers + "' producers='" + s.Producers + "' year='" + s.Year + "'");
+        var c = Config.Load(); int w = 1280, h = 720;
+        using (var bm = new Bitmap(w, h)) using (var g = Graphics.FromImage(bm)) { var r = new LyricsRenderer(); for (int i = 0; i < 40; i++) r.Draw(g, w, h, c, s, .1); bm.Save(path); }
+        using (var bm = new Bitmap(420, 132)) using (var g = Graphics.FromImage(bm)) { g.Clear(Color.FromArgb(96, 112, 140)); var r = new LyricsRenderer(); for (int i = 0; i < 40; i++) r.DrawWidget(g, 420, 132, c, s, .1); bm.Save(path.Replace(".png", "_widget.png")); }
+        File.WriteAllText(path + ".txt", rep.ToString());
+    }
+
     class Tile { public string L; public Config C; public DateTime N; public Tile(string l, Config c, DateTime n) { L = l; C = c; N = n; } }
     static void ContactSheet(string path)
     {

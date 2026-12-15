@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Driftime lyrics demo</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#000;font-family:"Ink Free","Segoe Print","Segoe UI",sans-serif;color:#fff}
+#bg{position:fixed;inset:0;transition:background 1.6s}
+canvas{position:fixed;inset:0;pointer-events:none}
+.blob{position:fixed;border-radius:50%;filter:blur(90px);opacity:.5;transition:background 1.6s;animation:drift 18s ease-in-out infinite alternate}
+.b1{width:55vw;height:55vw;left:-10vw;top:-15vw}.b2{width:45vw;height:45vw;right:-8vw;bottom:-12vw;animation-duration:23s;animation-direction:alternate-reverse}
+@keyframes drift{to{transform:translate(8vw,6vh) scale(1.15)}}
+#stage{position:fixed;top:0;bottom:0;transition:left .5s,right .5s,text-align .5s}
+#lines{position:absolute;left:0;right:0;top:50%;transition:transform .8s cubic-bezier(.2,.8,.2,1)}
+.line{font-size:calc(var(--fs)*1vw);line-height:1.12;font-weight:700;margin:.18em 0;opacity:.22;filter:blur(2px);transform:scale(.86);transition:all .7s cubic-bezier(.2,.8,.2,1)}
+.line.cur{opacity:1;filter:none;transform:scale(1)}.line.next{opacity:.35;filter:blur(1px)}.line.prev{opacity:.16}
+.w{display:inline-block;margin-right:.28em;color:rgba(255,255,255,.35);transition:color .25s,text-shadow .25s}
+.w.on{color:#fff;text-shadow:0 0 .5em var(--glow)}
+#side{position:fixed;top:50%;transform:translateY(-50%);width:24vw;min-width:240px;transition:all .5s}
+#art{width:100%;aspect-ratio:1;border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.5);transition:background 1.6s;position:relative;overflow:hidden}
+#art:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 30% 25%,rgba(255,255,255,.35),transparent 55%)}
+#title{font-size:1.8rem;margin-top:18px;font-weight:700}#artist{opacity:.75;font-size:1.1rem}
+.credits{margin-top:14px;font:13px/1.7 "Segoe UI",sans-serif;opacity:.85;border-top:1px solid rgba(255,255,255,.25);padding-top:10px}
+.credits b{opacity:.6;font-weight:600;display:inline-block;width:90px}
+#bar{height:4px;background:rgba(255,255,255,.2);border-radius:2px;margin-top:16px}#bar i{display:block;height:100%;width:0;background:#fff;border-radius:2px}
+.hide{display:none!important}
+/* widget mode: a small floating card */
+body.widget #stage{left:22px!important;right:auto!important;width:380px;top:auto;bottom:22px;height:150px;background:rgba(0,0,0,.35);backdrop-filter:blur(14px);border-radius:18px;padding:14px 18px;text-align:left!important;overflow:hidden}
+body.widget{--fs:1.6}body.widget .line{font-size:20px;transform:none;opacity:1;filter:none}body.widget #lines{padding:0 18px}
+body.widget #side{width:150px;min-width:0;right:22px;top:auto;bottom:22px;transform:none;background:rgba(0,0,0,.35);backdrop-filter:blur(14px);border-radius:18px;padding:10px}
+body.widget #art{border-radius:12px}body.widget #title{font-size:1rem;margin-top:8px}body.widget #artist{font-size:.8rem}body.widget .credits{display:none}
+body.widget #bg{opacity:.0}body.widget .blob,body.widget canvas{display:none}
+body.widget{background:linear-gradient(135deg,#6b7a99,#c7d0e0 60%,#8896b0)}
+#panel{position:fixed;left:14px;top:14px;width:262px;max-height:calc(100vh - 28px);overflow:auto;background:rgba(15,18,22,.82);backdrop-filter:blur(10px);border-radius:14px;padding:12px 14px;font:13px "Segoe UI",sans-serif;z-index:9}
+#panel h4{font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.6;margin:10px 0 5px}
+#panel label{display:flex;justify-content:space-between;align-items:center;padding:3px 0}
+#panel select,#panel input[type=range]{width:130px}#panel select{background:#252b31;color:#fff;border:0;padding:3px;border-radius:5px}
+#tog{position:fixed;left:14px;bottom:14px;z-index:10;font:13px "Segoe UI";color:#fff;background:rgba(15,18,22,.8);border:0;border-radius:8px;padding:7px 12px;cursor:pointer}
+.songs button{font:12px "Segoe UI";color:#fff;background:#252b31;border:0;border-radius:6px;padding:5px 8px;margin:0 4px 4px 0;cursor:pointer}.songs button.on{background:#5fb3b3;color:#000}
+#note{position:fixed;right:14px;bottom:10px;font:12px "Segoe UI";opacity:.5}
+</style></head><body>
+<div id="bg"></div><div class="blob b1"></div><div class="blob b2"></div><canvas id="cv"></canvas>
+<div id="stage"><div id="lines"></div></div>
+<div id="side"><div id="art"></div><div id="meta"><div id="title"></div><div id="artist"></div></div><div class="credits" id="cr"></div><div id="bar"><i></i></div></div>
+<button id="tog">Customize</button>
+<div id="panel">
+<h4>Song (placeholder lyrics)</h4><div class="songs" id="songs"></div>
+<h4>Show / hide</h4>
+<label>Lyrics<input type="checkbox" id="oLyrics" checked></label>
+<label>Album cover<input type="checkbox" id="oArt" checked></label>
+<label>Title and artist<input type="checkbox" id="oMeta" checked></label>
+<label>Written by<input type="checkbox" id="oWriter" checked></label>
+<label>Producer / label / year<input type="checkbox" id="oOther" checked></label>
+<label>Progress bar<input type="checkbox" id="oBar" checked></label>
+<h4>Layout</h4>
+<label>Lyrics side<select id="oSide"><option>Left</option><option>Right</option><option>Center</option></select></label>
+<label>Lyrics size<input type="range" id="oSize" min="2" max="7" step=".2" value="4.6"></label>
+<h4>Theme</h4>
+<label>Motif<select id="oMotif"><option value="auto">Auto (from song)</option><option>petals</option><option>rain</option><option>stars</option><option>embers</option><option>snow</option><option>none</option></select></label>
+<label>Colors<select id="oCol"><option value="auto">From album cover</option><option value="custom">My own</option></select></label>
+<label>Accent<input type="color" id="oAcc" value="#ff9a5a"></label>
+<h4>Mode</h4>
+<label>Floating widget<input type="checkbox" id="oWidget"></label>
+</div>
+<div id="note">Demo, placeholder lyrics. Motif and colours are picked from each song.</div>
+<script>
+const SONGS=[
+{title:"Wildflower",artist:"Demo Artist",album:"Soft Hours",year:2024,c:["#e8b4c8","#8a9a6a","#2a2a24"],motif:"petals",
+ writers:"A. Example, B. Sample",producer:"C. Placeholder",label:"Demo Records",
+ lines:[[0,"Petals on the kitchen floor"],[4,"you left the window open once more"],[8,"I keep your garden in my sleeve"],[12,"a little wild, a little yours"],[17,"grow, grow, grow"],[21,"the quiet knows my name"]]},
+{title:"Glass Highway",artist:"Sample Band",album:"Cold Static",year:2023,c:["#5ff6ff","#2b59ff","#0a0a2e"],motif:"rain",
+ writers:"D. Mock, E. Stand-in",producer:"F. Fakename",label:"Example Music",
+ lines:[[0,"Neon runs down the wet asphalt"],[4,"I count the miles in heartbeats"],[8,"the radio is only static now"],[12,"but your voice is still on the line"],[17,"drive faster, don't look back"],[21,"the city is a flicker in the glass"]]},
+{title:"Paper Lanterns",artist:"Demo Artist",album:"Night Market",year:2022,c:["#ff9a5a","#c2185b","#3a0f3d"],motif:"embers",
+ writers:"G. Lorem, H. Ipsum",producer:"I. Dolor",label:"Sit Amet Co.",
+ lines:[[0,"We hang our lanterns low tonight"],[4,"and let the river carry light"],[8,"every window is a small sun"],[12,"nobody wants to be the first to go home"],[17,"so we stay, we stay, we stay"],[21,"until the morning forgets our names"]]}];
+const LEN=26;let cur=0,t=0,last=performance.now();const $=id=>document.getElementById(id);
+const O=()=>({lyr:$("oLyrics").checked,art:$("oArt").checked,meta:$("oMeta").checked,wr:$("oWriter").checked,ot:$("oOther").checked,bar:$("oBar").checked});
+function colors(){const s=SONGS[cur];return $("oCol").value=="custom"?[$("oAcc").value,$("oAcc").value,"#101418"]:s.c}
+function motif(){const m=$("oMotif").value;return m=="auto"?SONGS[cur].motif:m}
+function theme(){const s=SONGS[cur],[a,b,c]=colors();
+ $("bg").style.background=`linear-gradient(135deg,${c},#000 140%)`;
+ document.querySelectorAll(".blob").forEach((e,i)=>e.style.background=[a,b][i]);
+ $("art").style.background=`linear-gradient(135deg,${a},${b} 60%,${c})`;
+ document.documentElement.style.setProperty("--glow",a);
+ $("title").textContent=s.title;$("artist").textContent=s.artist+" · "+s.album;
+ $("cr").innerHTML=`<span id="crw"><b>Written by</b>${s.writers}<br></span><span id="cro"><b>Produced by</b>${s.producer}<br><b>Label</b>${s.label}<br><b>Year</b>${s.year}</span>`;
+ const L=$("lines");L.innerHTML="";
+ s.lines.forEach(([ts,tx])=>{const d=document.createElement("div");d.className="line";d.innerHTML=tx.split(" ").map(w=>`<span class="w">${w}</span>`).join("");L.appendChild(d)});
+ t=0;layout();}
+function layout(){const o=O(),side=$("oSide").value,w=document.body.classList.contains("widget");
+ $("stage").classList.toggle("hide",!o.lyr);$("art").classList.toggle("hide",!o.art);$("meta").classList.toggle("hide",!o.meta);
+ const cr=$("cr");$("crw").classList.toggle("hide",!o.wr);$("cro").classList.toggle("hide",!o.ot);cr.classList.toggle("hide",!o.wr&&!o.ot);
+ $("bar").classList.toggle("hide",!o.bar);
+ const anyside=o.art||o.meta||o.wr||o.ot||o.bar;$("side").classList.toggle("hide",!anyside);
+ document.documentElement.style.setProperty("--fs",$("oSize").value);
+ if(!w){const s=$("stage"),sd=$("side");
+  if(side=="Left"){s.style.left="7vw";s.style.right=anyside?"36vw":"7vw";sd.style.right="5vw";sd.style.left="auto"}
+  else if(side=="Right"){s.style.left=anyside?"36vw":"7vw";s.style.right="7vw";sd.style.left="5vw";sd.style.right="auto"}
+  else{s.style.left="10vw";s.style.right="10vw";s.style.textAlign="center";sd.style.right="3vw";sd.style.left="auto";sd.style.width="14vw"}
+  if(side!="Center"){s.style.textAlign="left";sd.style.width="24vw"}
+  $("lines").style.transformOrigin=side=="Center"?"center":"left"}}
+function frame(now){const dt=Math.min(.1,(now-last)/1000);last=now;t+=dt;if(t>LEN)t=0;
+ const s=SONGS[cur];let i=0;s.lines.forEach((l,k)=>{if(t>=l[0])i=k});
+ const ls=$("lines").children,end=(s.lines[i+1]?s.lines[i+1][0]:LEN),span=end-s.lines[i][0];
+ for(let k=0;k<ls.length;k++){ls[k].className="line"+(k==i?" cur":k==i-1?" prev":k==i+1?" next":"");ls[k].style.display=Math.abs(k-i)>(document.body.classList.contains("widget")?0:2)?"none":""}
+ const ws=ls[i].children,p=(t-s.lines[i][0])/Math.max(.1,span*.8);
+ for(let k=0;k<ws.length;k++)ws[k].classList.toggle("on",k/ws.length<=p);
+ const st=$("stage");$("lines").style.transform=`translateY(${-(ls[i].offsetTop+ls[i].offsetHeight/2)}px)`;
+ document.querySelector("#bar i").style.width=(t/LEN*100)+"%";particles(dt);requestAnimationFrame(frame)}
+/* motif particles */
+const cv=$("cv"),cx=cv.getContext("2d");let P=[],pm="";
+function resize(){cv.width=innerWidth;cv.height=innerHeight}addEventListener("resize",resize);resize();
+function spawn(m){const w=cv.width,h=cv.height,r=Math.random;
+ if(m=="petals")return{x:r()*w,y:-20,vx:20+r()*30,vy:25+r()*35,s:6+r()*9,a:r()*6,va:(r()-.5)*2,al:.5+r()*.4};
+ if(m=="rain")return{x:r()*w,y:-30,vx:-30,vy:600+r()*300,s:14+r()*16,al:.35};
+ if(m=="stars")return{x:r()*w,y:r()*h,vx:0,vy:0,s:1+r()*2.2,ph:r()*6,al:1};
+ if(m=="embers")return{x:r()*w,y:h+10,vx:(r()-.5)*30,vy:-30-r()*60,s:2+r()*3,al:.9};
+ if(m=="snow")return{x:r()*w,y:-10,vx:(r()-.5)*20,vy:30+r()*40,s:2+r()*3.5,al:.8}}
+function particles(dt){if(document.body.classList.contains("widget"))return;const m=motif(),[a,b]=colors();
+ if(m!=pm){P=[];pm=m;if(m=="stars")for(let i=0;i<90;i++)P.push(spawn(m))}
+ cx.clearRect(0,0,cv.width,cv.height);if(m=="none")return;
+ const cap=m=="stars"?90:m=="rain"?110:55;if(m!="stars"&&P.length<cap&&Math.random()<.5)P.push(spawn(m));
+ P=P.filter(p=>{if(m=="stars"){p.ph+=dt*1.5;cx.globalAlpha=.25+.6*Math.abs(Math.sin(p.ph));cx.fillStyle="#fff";cx.beginPath();cx.arc(p.x,p.y,p.s,0,7);cx.fill();return true}
+  p.x+=p.vx*dt;p.y+=p.vy*dt;cx.globalAlpha=p.al;
+  if(m=="petals"){p.a+=p.va*dt;p.x+=Math.sin(p.a*2)*20*dt;cx.save();cx.translate(p.x,p.y);cx.rotate(p.a);cx.fillStyle=a;cx.beginPath();cx.ellipse(0,0,p.s,p.s*.5,0,0,7);cx.fill();cx.restore()}
+  else if(m=="rain"){cx.strokeStyle=a;cx.lineWidth=1.2;cx.beginPath();cx.moveTo(p.x,p.y);cx.lineTo(p.x+p.vx*.03,p.y-p.s);cx.stroke()}
+  else if(m=="embers"){cx.fillStyle=a;cx.shadowColor=a;cx.shadowBlur=12;cx.beginPath();cx.arc(p.x,p.y,p.s,0,7);cx.fill();cx.shadowBlur=0;p.al-=dt*.18}
+  else{cx.fillStyle="#fff";cx.beginPath();cx.arc(p.x,p.y,p.s,0,7);cx.fill()}
+  cx.globalAlpha=1;return p.y<cv.height+40&&p.y>-60&&p.al>0})}
+SONGS.forEach((s,i)=>{const b=document.createElement("button");b.textContent=s.title;b.onclick=()=>{cur=i;theme();mark()};$("songs").appendChild(b)});
+function mark(){[...$("songs").children].forEach((b,i)=>b.classList.toggle("on",i==cur))}
+["oLyrics","oArt","oMeta","oWriter","oOther","oBar","oSide","oSize"].forEach(id=>$(id).oninput=layout);
+["oMotif","oCol","oAcc"].forEach(id=>$(id).oninput=theme);
+$("oWidget").onchange=e=>{document.body.classList.toggle("widget",e.target.checked);if(!e.target.checked)layout();else{["stage","side"].forEach(k=>{$(k).style.left="";$(k).style.right=""})}};
+$("tog").onclick=()=>$("panel").classList.toggle("hide");
+theme();mark();requestAnimationFrame(frame);
+</script></body></html>

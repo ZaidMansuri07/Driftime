@@ -2,7 +2,7 @@
 
 ## One exe, several jobs
 
-`src/Driftime.cs` (~650 lines, nothing beyond Windows) contains:
+`src/Driftime.cs` (clock, settings, installer) and `src/Lyrics.cs` (now playing, lyrics, widget) have no dependencies beyond Windows and the .NET Framework that ships with it. Pieces:
 
 | Piece | Role |
 |---|---|
@@ -12,6 +12,10 @@
 | `Saver` | One borderless full-screen form per monitor; ~25 fps; fade in/out; optional tick; exits on input |
 | `Settings` | Dark settings window, live preview, bindings to `Config` |
 | `Installer` | `/install` and `/uninstall`: copies itself, registers the screensaver, Start menu shortcut |
+| `Wr` | Reads "now playing" (title, artist, position, cover, play state) from the Windows media session manager. The WinRT types are called through reflection, so no Windows SDK is needed |
+| `Lookup`, `Hub` | Looks up timed lyrics (LRCLIB) and credits (MusicBrainz) on a background thread, caches them, derives the cover palette and the motif, and keeps the current song |
+| `LyricsRenderer`, `Motifs` | Draws the lyrics view and the widget card, plus the falling petals/rain/stars/embers/snow |
+| `Widget` | The small always-on-top window (its own process, `/widget`, single instance) |
 | `Sys` | Registry helpers (idle time, Windows accent colour) |
 
 The preview, the screensaver and the self-test sheets all use `Renderer`, so they always look the same.
@@ -33,10 +37,19 @@ Recorded so nobody repeats it.
 
 - **A minute-by-minute wallpaper (v1.0).** Worked technically (a scheduled task re-rendered the wallpaper), but a still image next to a moving screensaver looked dead, so it was removed in v1.1.
 
+## Lyrics details
+
+- Windows publishes what each player is playing through the System Media Transport Controls (the media overlay). `Wr` asks for the session that is playing, once a second.
+- Lyrics are matched by artist, title, album and length (LRCLIB `get`, then a search fallback). Only synced lyrics are used.
+- Credits come from MusicBrainz: recording search, then the recording's work relations (writer/composer/lyricist) and producer relations. It is rate-limited and not complete, so the fields can be empty.
+- The motif is chosen by counting whole-word keywords (flower, rain, night, fire, snow and friends) in the title (weighted) and lyrics; no match gives dust.
+- The widget and the screensaver are separate on purpose: the widget is a process that stays running (a few dozen MB); the screensaver exists only while you are away.
+
 ## Testing
 
 No test framework; the exe has self-test modes, run in CI:
 
 - `/t out.png` renders every preset, needle style, size, date corner and light mode into one contact sheet (and writes `out.png.txt` with the time-of-day colours).
 - `/ui out.png` drives the settings window like a user (presets, sliders, toggles, saving/reloading/deleting a user preset, checking that system settings survive preset changes) and writes `out.png.txt` plus a screenshot of each tab.
+- `/lt out.png` renders the lyrics view (several themes, layouts, hidden parts) and the widget with demo songs, and checks the LRC parser, motif choice and palette code (`out.png.txt`).
 - `/st out.txt` runs the real screensaver and checks that it fades in, fades out on request and closes.

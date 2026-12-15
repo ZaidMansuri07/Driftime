@@ -2,6 +2,19 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow [SemVer](https://semver.org/).
 
+## [1.2.0] - 2026-12-15
+
+### Added
+- **Lyrics screensaver:** when a song is playing, the screensaver shows time-synced lyrics (word by word), cover, title, artist, written by, produced by, year and a progress bar. The clock stays the default when nothing plays.
+- **Song-based theme:** colours from the album cover; a falling motif (petals, rain, stars, embers, snow, dust) picked from the title and lyrics; or force a motif or your own colour.
+- **Floating widget** (`Driftime.exe /widget`): small always-on-top card with cover, song and current lyric line; draggable, lockable, size and opacity options, optional start with Windows.
+- Every part can be shown or hidden and styled (Lyrics and Widget tabs). Lookups can be switched off; results are cached.
+- Independent parts: `/install [min] [/widget] [/nosaver]`; "Use Driftime as my screensaver" and "Show the widget" switches in settings.
+- `/lt` and `/ls` self-tests; install guide and lyrics docs.
+
+### Notes
+- Lyrics come from LRCLIB and credits from MusicBrainz (both free, no account). Only artist, title, album and length are sent.
+
 ## [1.1.0] - 2026-12-15
 
 Driftime is now a **screensaver only**. The v1.0 wallpaper mode was removed because a still wallpaper next to a moving screensaver looked dead.

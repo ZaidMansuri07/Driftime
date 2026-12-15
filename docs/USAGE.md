@@ -1,5 +1,7 @@
 # Usage guide
 
+See also [INSTALL.md](INSTALL.md) for the step-by-step install guide, and [LYRICS.md](LYRICS.md) for lyrics and the widget.
+
 ## Install
 
 ```powershell
@@ -47,11 +49,14 @@ Closing the window also saves.
 |---|---|
 | `Driftime.exe` / `/c` | Settings window |
 | `Driftime.exe /s` | Run the screensaver now (key, click or mouse move exits) |
-| `Driftime.exe /install [min]` | Install for this user |
+| `Driftime.exe /widget` | Run the floating widget |
+| `Driftime.exe /install [min] [/widget] [/nosaver]` | Install for this user; `/widget` adds the widget, `/nosaver` skips the screensaver |
 | `Driftime.exe /uninstall [keep]` | Remove; `keep` leaves the files |
 | `Driftime.exe /t out.png` | Self-test: contact sheet |
 | `Driftime.exe /ui out.png` | Self-test: drives the settings window |
 | `Driftime.exe /st out.txt` | Self-test: runs the screensaver, checks fade in/out |
+| `Driftime.exe /lt out.png` | Self-test: lyrics view and widget contact sheet (demo songs) |
+| `Driftime.exe /ls out.png` | Renders what is playing right now (needs a player) |
 
 Add `/quiet` to `/install` or `/uninstall` to suppress the confirmation box.
 

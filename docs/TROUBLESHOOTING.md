@@ -18,6 +18,16 @@ Default is *Ink Free* (ships with Windows 10/11); Segoe Print is the fallback. P
 **There's still a "Driftime Wallpaper" task or a Driftime wallpaper from v1.0.**
 Run `Driftime.exe /install` (it removes the task). The wallpaper itself is not changed back automatically: choose your wallpaper in Settings → Personalization → Background.
 
+**No lyrics show up.**
+- Music must be playing in a player Windows can see (check the media overlay when you press a media key).
+- Not every song has timed lyrics; the view then shows the cover and a note.
+- Lyrics tab → *Look up lyrics and credits* must be on, and you need internet the first time a song plays.
+- Lyrics a little early or late: Lyrics tab → *Timing*.
+- Written by / produced by are often empty: MusicBrainz does not have credits for every song.
+
+**The widget doesn't appear.**
+Widget tab → *Show the widget* → Save. If *Hide when nothing plays* is on, it only shows while a song is playing or paused. To reset its position, set `WidgetX=-1` in `config.ini`.
+
 **The lock / sign-in screen has no clock.**
 Windows only allows a still picture there.
 
