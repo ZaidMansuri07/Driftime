@@ -23,12 +23,24 @@ using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-static class App { public const string Version = "1.2.0"; }
+static class App { public const string Version = "1.2.1"; }
 
 // ---------------------------------------------------------------- registry helpers
 static class Sys
 {
     const string Desk = @"Control Panel\Desktop";
+    [System.Runtime.InteropServices.DllImport("user32", SetLastError = true)] static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
+    // Windows only re-reads screensaver settings written to the registry after a sign-out, unless it is told. This is what the Control Panel does.
+    public static void Notify()
+    {
+        try
+        {
+            string act = null; using (var k = Registry.CurrentUser.OpenSubKey(Desk)) act = k == null ? null : k.GetValue("ScreenSaveActive") as string;
+            SystemParametersInfo(0x000F, (uint)(GetIdleMinutes() * 60), IntPtr.Zero, 3);   // SPI_SETSCREENSAVETIMEOUT
+            SystemParametersInfo(0x0011, act == "1" ? 1u : 0u, IntPtr.Zero, 3);             // SPI_SETSCREENSAVEACTIVE
+        }
+        catch { }
+    }
     public static int GetIdleMinutes()
     {
         try
@@ -48,6 +60,7 @@ static class Sys
         {
             k.SetValue("ScreenSaveTimeOut", (Math.Max(1, m) * 60).ToString(), RegistryValueKind.String);
         }
+        Notify();
     }
     public static bool UseSaver()
     {
@@ -62,6 +75,7 @@ static class Sys
                 if (on) { string scr = Path.Combine(Installer.Dir, "Driftime.scr"); if (!File.Exists(scr)) return; k.SetValue("SCRNSAVE.EXE", scr, RegistryValueKind.String); k.SetValue("ScreenSaveActive", "1", RegistryValueKind.String); }
                 else { string e = k.GetValue("SCRNSAVE.EXE") as string; if (e != null && e.IndexOf("Driftime", StringComparison.OrdinalIgnoreCase) >= 0) k.SetValue("ScreenSaveActive", "0", RegistryValueKind.String); }
             }
+            Notify();
         }
         catch { }
     }
@@ -492,6 +506,7 @@ static class Installer
             if (idleMinutes > 0) k.SetValue("ScreenSaveTimeOut", (idleMinutes * 60).ToString(), RegistryValueKind.String);
             else if (!(k.GetValue("ScreenSaveTimeOut") is string)) k.SetValue("ScreenSaveTimeOut", "300", RegistryValueKind.String);
         }
+        if (saver) Sys.Notify();
         try
         {
             var t = Type.GetTypeFromProgID("WScript.Shell"); object sh = Activator.CreateInstance(t);
@@ -515,7 +530,7 @@ static class Installer
     {
         Widget.Signal(Widget.QuitEvent); KillOthers(); RemoveLegacyTask(); WidgetCtl.SetStartup(false, null);
         try { using (var k = Registry.CurrentUser.OpenSubKey(Desk, true)) { string cur = k.GetValue("SCRNSAVE.EXE") as string; if (cur != null && cur.StartsWith(Dir, StringComparison.OrdinalIgnoreCase)) k.DeleteValue("SCRNSAVE.EXE", false); } } catch { }
-        try { File.Delete(Lnk); } catch { }
+        Sys.Notify(); try { File.Delete(Lnk); } catch { }
         if (!keepFiles && Directory.Exists(Dir))
         {
             try { Directory.Delete(Dir, true); }

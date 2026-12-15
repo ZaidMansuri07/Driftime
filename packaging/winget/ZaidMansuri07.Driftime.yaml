@@ -1,5 +1,5 @@
 PackageIdentifier: ZaidMansuri07.Driftime
-PackageVersion: 1.2.0
+PackageVersion: 1.2.1
 PackageLocale: en-US
 Publisher: ZaidMansuri07
 PackageName: Driftime
@@ -18,5 +18,5 @@ Commands:
 - Driftime
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/ZaidMansuri07/Driftime/releases/download/v1.2.0/Driftime.exe
-  InstallerSha256: 53bb24dae812d17fb661a9d826ac4ec4c0014cbeabe200ec8e9485a5fe7ed615
+  InstallerUrl: https://github.com/ZaidMansuri07/Driftime/releases/download/v1.2.1/Driftime.exe
+  InstallerSha256: REPLACE_WITH_SHA256_OF_RELEASE_ASSET
