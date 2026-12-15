@@ -1,5 +1,7 @@
 # Driftime
 
+[![build](https://github.com/ZaidMansuri07/Driftime/actions/workflows/build.yml/badge.svg)](https://github.com/ZaidMansuri07/Driftime/actions/workflows/build.yml) [![release](https://img.shields.io/github/v/release/ZaidMansuri07/Driftime)](https://github.com/ZaidMansuri07/Driftime/releases/latest) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A hand-drawn, marker-style analog clock for Windows. Twelve chunky numbers drift gently around a loose ring, with a fat hour hand and a thin sweeping second hand, on a dark stage. Pure black if you like.
 
 - **While you work:** your wallpaper shows the clock, refreshed once a minute. Nothing stays running (0 MB).
@@ -8,6 +10,16 @@ A hand-drawn, marker-style analog clock for Windows. Twelve chunky numbers drift
 - **Fully customisable:** 8 presets, any installed font, number/needle sizes, widths, styles and colours, floating speed, background glow, clock width and height. Live preview.
 
 ![Presets](docs/presets.png)
+
+## Screenshots
+
+| Settings: live preview, presets, tabs | Settings: needle styles |
+|---|---|
+| ![Settings window, Numbers tab](docs/settings-numbers.png) | ![Settings window, Needles tab](docs/settings-needles.png) |
+
+The wallpaper in **Pure Black** (refreshed once a minute; the screensaver adds seconds and floating numbers):
+
+![Pure Black wallpaper](docs/wallpaper-pure-black.png)
 
 ## Quick start
 
