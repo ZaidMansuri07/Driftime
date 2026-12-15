@@ -1,10 +1,10 @@
-﻿{
+{
     "version": "1.2.0",
     "description": "Hand-drawn analog clock screensaver with a lyrics view and floating widget.",
     "homepage": "https://github.com/ZaidMansuri07/Driftime",
     "license": "MIT",
     "url": "https://github.com/ZaidMansuri07/Driftime/releases/download/v1.2.0/Driftime.exe",
-    "hash": "REPLACE_WITH_SHA256_OF_RELEASE_ASSET",
+    "hash": "53bb24dae812d17fb661a9d826ac4ec4c0014cbeabe200ec8e9485a5fe7ed615",
     "bin": "Driftime.exe",
     "shortcuts": [["Driftime.exe", "Driftime"]],
     "post_install": "& \"$dir\\Driftime.exe\" /install /quiet",
