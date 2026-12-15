@@ -1,0 +1,10 @@
+# build output (rebuild with scripts\build.ps1; attach dist\Driftime.exe to a release instead of committing it)
+dist/
+# local per-user data created next to the exe when run from the project folder
+config.ini
+wallA.png
+wallB.png
+# test artifacts
+*.bak
+*_ui*.png
+*.log

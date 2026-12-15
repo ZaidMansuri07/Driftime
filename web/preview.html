@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Marker Clock</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#071416}
+  canvas{display:block;width:100vw;height:100vh}
+</style></head><body><canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d');
+let W,H,dpr,U;
+function size(){dpr=window.devicePixelRatio||1;W=c.width=innerWidth*dpr;H=c.height=innerHeight*dpr;U=Math.min(H,W*.72)}
+addEventListener('resize',size);size();
+
+const FONT='"Ink Free","Segoe Print","Bradley Hand","Comic Sans MS",cursive';
+// [number, angle offset deg, radius factor, size factor, tilt deg]  (loose, hand-placed like the video)
+const N=[
+ [12, 4,.80,.085, 0],[1, 6,.90,.100, 4],[2,-2,.92,.085,-6],[3, 4,.98,.090, 4],
+ [4, 0,.88,.110, 0],[5,-4,.95,.090,-5],[6, 0,.98,.100, 0],[7, 6,.95,.100, 5],
+ [8, 0,.78,.170,-3],[9, 2,.86,.140, 0],[10,-4,.88,.110,-5],[11, 2,.92,.100, 3]];
+// small marker dots/specks
+const DOTS=[[-.64,-.62,.012],[-.58,-.05,.016],[.62,-.52,.012],[.78,.10,.012],[.36,.74,.012]];
+
+function marker(text,x,y,size,tilt){
+  g.save();g.translate(x,y);g.rotate(tilt*Math.PI/180);
+  g.font=`bold ${size}px ${FONT}`;g.textAlign='center';g.textBaseline='middle';
+  g.fillStyle='#e9eeee';g.strokeStyle='#e9eeee';g.lineWidth=size*.07;g.lineJoin='round';
+  g.shadowColor='rgba(220,240,240,.35)';g.shadowBlur=6*dpr;
+  g.strokeText(text,0,0);g.fillText(text,0,0);
+  g.restore();
+}
+
+function frame(){
+  // teal-black wall, brighter in the middle (stage projection)
+  const cx=W/2,cy=H*.52,R=U*.36;
+  g.fillStyle='#071416';g.fillRect(0,0,W,H);
+  const wall=g.createRadialGradient(cx,cy,R*.1,cx,cy,R*1.9);
+  wall.addColorStop(0,'rgba(34,70,72,.70)');wall.addColorStop(.6,'rgba(18,42,46,.45)');wall.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=wall;g.fillRect(0,0,W,H);
+
+
+  const t=performance.now()/1000;
+  for(const [n,da,rf,sf,tilt] of N){
+    const a=(n*30+da)*Math.PI/180,r=R*rf;
+    // each number drifts on its own slow loop, bobs, and sways
+    const p=n*1.7, dx=Math.sin(t*.55+p)*.022*U, dy=Math.cos(t*.43+p*1.3)*.026*U;
+    const sway=tilt+Math.sin(t*.7+p)*5;
+    marker(String(n),cx+Math.sin(a)*r+dx,cy-Math.cos(a)*r+dy,sf*U,sway);
+  }
+
+  const d=new Date(),s=d.getSeconds()+d.getMilliseconds()/1000,m=d.getMinutes()+s/60,h=(d.getHours()%12)+m/60;
+  g.save();g.translate(cx,cy);g.fillStyle='#e9eeee';g.shadowColor='rgba(220,240,240,.35)';g.shadowBlur=6*dpr;
+  // hour hand: fat bar with a blob at the centre
+  g.save();g.rotate(h*30*Math.PI/180);
+  g.fillRect(-.018*U,-R*.58,.036*U,R*.58);
+  g.beginPath();g.arc(0,0,.034*U,0,7);g.fill();
+  g.restore();
+  // minute hand: thinner, longer
+  g.save();g.rotate(m*6*Math.PI/180);
+  g.beginPath();g.moveTo(-.007*U,0);g.lineTo(.007*U,0);g.lineTo(.005*U,-R*.80);g.lineTo(-.005*U,-R*.80);g.closePath();g.fill();
+  g.restore();
+  // second hand: thin, long, with a short tail, smooth sweep
+  g.save();g.rotate(s*6*Math.PI/180);
+  g.strokeStyle='#e9eeee';g.lineWidth=.0035*U;g.lineCap='round';
+  g.beginPath();g.moveTo(0,R*.18);g.lineTo(0,-R*.92);g.stroke();
+  g.restore();
+  g.beginPath();g.arc(0,0,.012*U,0,7);g.fill();
+  g.restore();
+  requestAnimationFrame(frame);
+}
+frame();
+</script></body></html>
